@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kelime Atölyesi — Kurulum Rehberi</title>
+<style>
+:root{--bg:#f6f1e7;--card:#fffdf8;--ink:#1d2a2a;--muted:#6b7473;--line:#e3dccb;--accent:#0f6b6b;--soft:#e7f0ee;--warn:#c98a1b;--bad:#c2452d;--good:#2f8f4e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:780px;margin:0 auto;padding:28px 18px 80px}
+h1,h2{font-family:Georgia,"Times New Roman",serif;letter-spacing:-.01em}
+h1{font-size:2.1rem;margin:0 0 6px}
+h2{font-size:1.45rem;margin:0 0 4px}
+.lead{color:var(--muted);margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 22px;margin:16px 0}
+.meta{color:var(--muted);font-size:.9rem;margin-bottom:12px}
+ol{padding-left:22px;margin:8px 0}
+ol li{margin:8px 0}
+ul{padding-left:20px}
+code,kbd{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em;background:var(--soft);padding:1px 6px;border-radius:6px}
+pre{background:#1d2a2a;color:#e9efee;padding:14px;border-radius:12px;overflow:auto;font-size:.85rem;line-height:1.5}
+b.ui{background:#fff;border:1px solid var(--line);border-radius:6px;padding:0 6px;font-weight:600;white-space:nowrap}
+.note{background:var(--soft);border-left:4px solid var(--accent);border-radius:8px;padding:10px 14px;margin:12px 0;font-size:.95rem}
+.warn{background:#fbf3e3;border-left:4px solid var(--warn);border-radius:8px;padding:10px 14px;margin:12px 0;font-size:.95rem}
+.check{display:flex;gap:10px;align-items:flex-start;margin-top:14px;padding-top:12px;border-top:1px dashed var(--line);font-weight:600}
+.check input{width:20px;height:20px;margin-top:2px;accent-color:var(--good)}
+.done{opacity:.6}
+.toc{display:grid;gap:4px}
+.toc a{color:var(--accent);text-decoration:none}
+.prog{position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2}
+.bar{height:8px;background:var(--soft);border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--good);width:0;transition:width .3s}
+table{width:100%;border-collapse:collapse;font-size:.93rem}
+td,th{border-top:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
+th{color:var(--muted);font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Kelime Atölyesi — Kurulum Rehberi</h1>
+<p class="lead">Bu rehber siteyi sıfırdan yayına almanı sağlar. Bir kez yapılır, toplam 30-45 dakika sürer. Hiçbir aşamada ödeme bilgisi gerekmez. Her bölümün sonundaki kutuyu işaretleyerek ilerleyebilirsin.</p>
+
+<div class="prog"><div class="bar"><i id="pbar"></i></div><div class="meta" id="ptxt" style="margin:4px 0 0"></div></div>
+
+<div class="card">
+<h2>Genel bakış: ne kuruyoruz?</h2>
+<ul>
+<li><b>GitHub Pages</b>: Sitenin dosyalarını internette yayınlar. Sana <code>https://kullanici-adin.github.io/kelime-atolyesi/</code> gibi bir adres verir. Ücretsiz.</li>
+<li><b>Firebase</b> (Google'ın servisi): İki iş yapar. <b>Authentication</b> ile Google hesabıyla giriş yapılır. <b>Firestore</b> veritabanında herkesin ilerlemesi ve lig puanları tutulur. Ücretsiz "Spark" planı iki-üç kişi için fazlasıyla yeterli.</li>
+</ul>
+<p><b>Sıra önemli:</b> Önce Firebase'i kuracağız (1-5), sonra dosyaları düzenleyip GitHub'a yükleyeceğiz (6-8), en son ikisini birbirine tanıtıp deneyeceğiz (9-10).</p>
+<div class="toc">
+<a href="#s0">0. Hazırlık</a><a href="#s1">1. Firebase projesi oluştur</a><a href="#s2">2. Web uygulaması ekle ve ayarları kopyala</a><a href="#s3">3. Google ile girişi aç</a><a href="#s4">4. Firestore veritabanını oluştur</a><a href="#s5">5. Güvenlik kurallarını yükle</a><a href="#s6">6. firebase-config.js dosyasını doldur</a><a href="#s7">7. GitHub hesabı ve depo oluştur, dosyaları yükle</a><a href="#s8">8. GitHub Pages'i aç</a><a href="#s9">9. Site adresini Firebase'e tanıt</a><a href="#s10">10. İlk giriş, eski ilerlemeyi taşıma, arkadaşını ekleme</a><a href="#s11">Kelime listesini güncelleme</a><a href="#s12">Sorun giderme</a>
+</div>
+</div>
+
+<div class="card" id="s0">
+<h2>0. Hazırlık</h2>
+<div class="meta">≈ 3 dakika</div>
+<ol>
+<li>İndirdiğin <code>kelime-atolyesi-site.zip</code> dosyasına sağ tıkla → <b class="ui">Tümünü ayıkla</b> (Extract All) → <b class="ui">Ayıkla</b>. Masaüstüne bir <code>kelime-atolyesi-site</code> klasörü açılır.</li>
+<li>Klasörde şu dosyalar olmalı: <code>index.html</code>, <code>app.js</code>, <code>words.js</code>, <code>firebase-config.js</code>, <code>firestore.rules</code>, <code>KURULUM.html</code> (bu rehber).</li>
+<li>Siteyi kullanacak kişilerin <b>Google (Gmail) e-posta adreslerini</b> bir kenara not et: seninki ve arkadaşınınki.</li>
+<li>Bilgisayarda <b>Chrome</b> ya da <b>Edge</b> kullan. Kurulumu ev internetinde yapman daha rahat olur.</li>
+</ol>
+<div class="note">Dosyaların uzantıları görünmüyorsa (örneğin <code>app.js</code> yerine sadece <code>app</code> yazıyorsa) Dosya Gezgini'nde üstteki <b class="ui">Görünüm</b> → <b class="ui">Göster</b> → <b class="ui">Dosya adı uzantıları</b>'nı işaretle. Böylece dosyaları karıştırmazsın.</div>
+<label class="check"><input type="checkbox" data-k="s0"> Klasör hazır, e-postalar not edildi</label>
+</div>
+
+<div class="card" id="s1">
+<h2>1. Firebase projesi oluştur</h2>
+<div class="meta">≈ 3 dakika</div>
+<ol>
+<li>Tarayıcıda <a href="https://console.firebase.google.com" target="_blank">console.firebase.google.com</a> adresine git ve <b>kendi Google hesabınla</b> giriş yap.</li>
+<li>İlk kez giriyorsan kullanım şartlarını kabul etmeni isteyebilir: kutuyu işaretle → <b class="ui">Devam</b>.</li>
+<li><b class="ui">Create a Firebase project</b> ya da <b class="ui">Get started with a Firebase project</b> (eski görünümde <b class="ui">Add project</b>) düğmesine bas.</li>
+<li><b>Project name</b>: <code>kelime-atolyesi</code> yaz. Altında otomatik bir proje kimliği oluşur (örneğin <code>kelime-atolyesi-3f2a1</code>), dokunma. Şartları onaylayıp <b class="ui">Continue</b>.</li>
+<li>"Gemini in Firebase" ya da "AI assistance" sorulursa kapalı bırakıp <b class="ui">Continue</b>.</li>
+<li><b>Google Analytics</b> ekranında anahtarı <b>kapat</b> → <b class="ui">Create project</b>.</li>
+<li>Yaklaşık 30 saniye bekle → <b class="ui">Continue</b>. Proje ana sayfası (Project Overview) açılır.</li>
+</ol>
+<div class="note">Firebase arayüzü zaman zaman değişiyor. Bu rehberdeki bir düğmeyi göremezsen benzer adlıyı ara. Sol menüdeki başlıklar "Build" yerine "Databases &amp; Storage" ya da "Security" olarak da görünebilir.</div>
+<label class="check"><input type="checkbox" data-k="s1"> Proje oluşturuldu</label>
+</div>
+
+<div class="card" id="s2">
+<h2>2. Web uygulaması ekle ve ayarları kopyala</h2>
+<div class="meta">≈ 3 dakika</div>
+<ol>
+<li>Project Overview sayfasında ortadaki simgelerden <b class="ui">&lt;/&gt;</b> (Web) simgesine tıkla. Göremiyorsan <b class="ui">+ Add app</b> → <b class="ui">Web</b>.</li>
+<li><b>App nickname</b>: <code>site</code> yaz.</li>
+<li><b>"Also set up Firebase Hosting"</b> kutusunu <b>işaretleme</b> (GitHub Pages kullanıyoruz).</li>
+<li><b class="ui">Register app</b>.</li>
+<li>"Add Firebase SDK" ekranında <b>Use a &lt;script&gt; tag</b> seçeneğini seç (npm de olur, önemli olan aşağıdaki blok). Kodun içinde şöyle bir bölüm göreceksin:
+<pre>const firebaseConfig = {
+  apiKey: "AIzaSy...",
+  authDomain: "kelime-atolyesi-3f2a1.firebaseapp.com",
+  projectId: "kelime-atolyesi-3f2a1",
+  storageBucket: "kelime-atolyesi-3f2a1.firebasestorage.app",
+  messagingSenderId: "1234567890",
+  appId: "1:1234567890:web:abc123..."
+};</pre></li>
+<li>Bu bloğu <b>olduğu gibi kopyala</b> ve Not Defteri'ne yapıştırıp sakla. 6. adımda kullanacağız.</li>
+<li><b class="ui">Continue to console</b>.</li>
+</ol>
+<div class="note">Bu bloğu sonra tekrar bulmak istersen: sol üstteki ⚙️ (dişli) → <b class="ui">Project settings</b> → <b>General</b> sekmesi → aşağıda <b>Your apps</b> → <b>SDK setup and configuration</b> → <b>Config</b>.</div>
+<div class="note">Bu değerler gizli şifre değildir, herkese açık bir sitede durmaları normal. Verilerini koruyan şey 5. adımdaki güvenlik kuralları.</div>
+<label class="check"><input type="checkbox" data-k="s2"> firebaseConfig bloğu kopyalandı</label>
+</div>
+
+<div class="card" id="s3">
+<h2>3. Google ile girişi aç</h2>
+<div class="meta">≈ 2 dakika</div>
+<ol>
+<li>Sol menüde <b class="ui">Build</b> (ya da <b class="ui">Security</b>) → <b class="ui">Authentication</b>.</li>
+<li><b class="ui">Get started</b>.</li>
+<li><b>Sign-in method</b> sekmesinde sağlayıcı listesinden <b class="ui">Google</b>'ı seç.</li>
+<li>Sağ üstteki <b>Enable</b> anahtarını aç.</li>
+<li><b>Public-facing name</b>: <code>Kelime Atölyesi</code> yazabilirsin (giriş penceresinde bu isim görünür).</li>
+<li><b>Support email for project</b>: kendi e-postanı seç.</li>
+<li><b class="ui">Save</b>. Listede Google'ın yanında <b>Enabled</b> yazmalı.</li>
+</ol>
+<label class="check"><input type="checkbox" data-k="s3"> Google girişi açık (Enabled)</label>
+</div>
+
+<div class="card" id="s4">
+<h2>4. Firestore veritabanını oluştur</h2>
+<div class="meta">≈ 3 dakika</div>
+<ol>
+<li>Sol menüde <b class="ui">Build</b> (ya da <b class="ui">Databases &amp; Storage</b>) → <b class="ui">Firestore Database</b>.</li>
+<li><b class="ui">Create database</b>.</li>
+<li>Sürüm (edition) sorulursa <b>Standard edition</b>'ı seç → <b class="ui">Next</b>.</li>
+<li><b>Database ID</b>: <code>(default)</code> olarak bırak. Değiştirme, site bu adı kullanıyor.</li>
+<li><b>Location</b>: <code>europe-west2 (London)</code> seç → <b class="ui">Next</b>. Konum sonradan değiştirilemez ama hangisini seçersen seç site çalışır.</li>
+<li>Güvenlik kuralları için <b>Start in production mode</b> seç (her şeyi kapalı başlatır, 5. adımda açacağız) → <b class="ui">Create</b>.</li>
+<li>Birkaç saniye sonra boş bir veritabanı ekranı açılır (Data sekmesi). Burada hiçbir şey oluşturmana gerek yok; site ilk girişte kayıtları kendisi oluşturur.</li>
+</ol>
+<label class="check"><input type="checkbox" data-k="s4"> Veritabanı oluşturuldu</label>
+</div>
+
+<div class="card" id="s5">
+<h2>5. Güvenlik kurallarını yükle</h2>
+<div class="meta">≈ 4 dakika</div>
+<p>Bu kurallar siteyi <b>sadece senin belirlediğin e-postaların</b> kullanmasını sağlar. Herkes kendi ilerlemesini değiştirebilir, diğerlerininkini sadece görebilir.</p>
+<ol>
+<li>Firestore ekranında üstteki <b class="ui">Rules</b> sekmesine tıkla.</li>
+<li>Klasördeki <code>firestore.rules</code> dosyasına sağ tıkla → <b class="ui">Birlikte aç</b> → <b class="ui">Not Defteri</b>.</li>
+<li>Listedeki örnek satırları bul:
+<pre>          'SENIN_EPOSTAN@gmail.com',
+          'ARKADAS1@gmail.com',
+          'ARKADAS2@gmail.com'</pre>
+ve yerlerine gerçek e-postaları yaz. Kişi sayısı sınırsız; kaç kişi varsa o kadar satır olur. Örneğin sen ve 10 arkadaşın için 11 satır:
+<pre>          'abdulhalik.ornek@gmail.com',
+          'arkadas1.ornek@gmail.com',
+          'arkadas2.ornek@gmail.com',
+          ...
+          'arkadas10.ornek@gmail.com'</pre>
+<b>Dikkat:</b> e-postalar <b>küçük harfle</b>, <b>tek tırnak</b> içinde olmalı. <b>Son satır hariç</b> her satırın sonunda <b>virgül</b> bulunmalı. Sonradan biri eklenecekse son satırın sonuna virgül koy, alt satıra yenisini yaz ve tekrar Publish'e bas.</li>
+<li>Not Defteri'nde <kbd>Ctrl</kbd>+<kbd>A</kbd> ile tüm metni seç, <kbd>Ctrl</kbd>+<kbd>C</kbd> ile kopyala. Dosyayı da kaydet (<kbd>Ctrl</kbd>+<kbd>S</kbd>).</li>
+<li>Firebase'deki Rules editörüne tıkla, <kbd>Ctrl</kbd>+<kbd>A</kbd> ile oradaki her şeyi seç, <kbd>Ctrl</kbd>+<kbd>V</kbd> ile yapıştır (eski metin tamamen silinmiş olmalı).</li>
+<li><b class="ui">Publish</b>. Hata yoksa "Rules published" benzeri bir onay çıkar. Kırmızı bir hata çıkarsa çoğunlukla bir tırnak ya da virgül eksiktir. 3. adıma göre kontrol et.</li>
+</ol>
+<label class="check"><input type="checkbox" data-k="s5"> Kurallar e-postalarla yayınlandı</label>
+</div>
+
+<div class="card" id="s6">
+<h2>6. firebase-config.js dosyasını doldur</h2>
+<div class="meta">≈ 3 dakika</div>
+<ol>
+<li>Klasördeki <code>firebase-config.js</code> dosyasına sağ tıkla → <b class="ui">Birlikte aç</b> → <b class="ui">Not Defteri</b>. İçinde şunu göreceksin:
+<pre>window.FIREBASE_CONFIG = {
+  apiKey: "BURAYA_API_KEY",
+  authDomain: "BURAYA_PROJE.firebaseapp.com",
+  projectId: "BURAYA_PROJE",
+  storageBucket: "BURAYA_PROJE.appspot.com",
+  messagingSenderId: "BURAYA",
+  appId: "BURAYA"
+};</pre></li>
+<li>2. adımda kopyaladığın bloktaki değerleri <b>tırnakların içine</b> tek tek yaz. Sonuç şöyle görünmeli:
+<pre>window.FIREBASE_CONFIG = {
+  apiKey: "AIzaSy...",
+  authDomain: "kelime-atolyesi-3f2a1.firebaseapp.com",
+  projectId: "kelime-atolyesi-3f2a1",
+  storageBucket: "kelime-atolyesi-3f2a1.firebasestorage.app",
+  messagingSenderId: "1234567890",
+  appId: "1:1234567890:web:abc123..."
+};</pre></li>
+<li>İlk satırdaki <code>window.FIREBASE_CONFIG = {</code> kısmına dokunma (<code>const firebaseConfig</code> ile değiştirme). Firebase'in verdiği blokta <code>measurementId</code> varsa onu eklemene gerek yok.</li>
+<li>Kaydet (<kbd>Ctrl</kbd>+<kbd>S</kbd>) ve kapat.</li>
+</ol>
+<div class="warn">En sık yapılan hata: değeri yapıştırırken tırnaklardan birini silmek ya da iki kez tırnak koymak (<code>""AIza...""</code>). Her değer tam olarak bir çift tırnak içinde olmalı.</div>
+<label class="check"><input type="checkbox" data-k="s6"> firebase-config.js dolduruldu ve kaydedildi</label>
+</div>
+
+<div class="card" id="s7">
+<h2>7. GitHub hesabı ve depo oluştur, dosyaları yükle</h2>
+<div class="meta">≈ 8 dakika</div>
+<ol>
+<li><a href="https://github.com/signup" target="_blank">github.com/signup</a> adresinden ücretsiz hesap aç: e-posta, şifre ve bir <b>kullanıcı adı</b> belirle. Kullanıcı adı site adresinde görüneceği için kısa ve düzgün bir şey seç (örneğin <code>abdulhalikc</code>). E-postana gelen kodla hesabı doğrula. Plan seçimi sorulursa <b>Free</b>.</li>
+<li>Giriş yaptıktan sonra sağ üstteki <b class="ui">+</b> → <b class="ui">New repository</b>.</li>
+<li>Ayarlar:
+<ul>
+<li><b>Repository name</b>: <code>kelime-atolyesi</code></li>
+<li><b>Public</b> seçili olsun. Ücretsiz planda GitHub Pages bunu istiyor. Kodun herkese açık olması sorun değil; verilere sadece listedeki e-postalar ulaşabilir.</li>
+<li>"Add a README file" kutusu <b>boş</b> kalsın.</li>
+</ul></li>
+<li><b class="ui">Create repository</b>.</li>
+<li>Açılan sayfada "Quick setup" kutusunda <b>uploading an existing file</b> bağlantısına tıkla.</li>
+<li>Dosya Gezgini'nde klasörü aç, <b>içindeki tüm dosyaları</b> seç (<kbd>Ctrl</kbd>+<kbd>A</kbd>) ve tarayıcıdaki "Drag files here" alanına sürükle. Klasörün kendisini değil, <b>içindeki dosyaları</b> sürükle; yoksa site açılmaz.</li>
+<li>Alttaki listede 6 dosyanın da göründüğünü kontrol et.</li>
+<li>En altta <b class="ui">Commit changes</b>.</li>
+<li>Depo sayfasında <code>index.html</code>, <code>app.js</code> gibi dosyaları doğrudan (bir klasörün içinde değil) görmelisin.</li>
+</ol>
+<label class="check"><input type="checkbox" data-k="s7"> Dosyalar GitHub'da</label>
+</div>
+
+<div class="card" id="s8">
+<h2>8. GitHub Pages'i aç</h2>
+<div class="meta">≈ 3 dakika (+ 1-2 dakika bekleme)</div>
+<ol>
+<li>Depo sayfasında üstteki sekmelerden <b class="ui">Settings</b> (⚙️).</li>
+<li>Sol menüde <b>Code and automation</b> başlığı altında <b class="ui">Pages</b>.</li>
+<li><b>Build and deployment</b> → <b>Source</b>: <b class="ui">Deploy from a branch</b>.</li>
+<li><b>Branch</b>: <code>main</code> ve yanındaki klasör <code>/ (root)</code> → <b class="ui">Save</b>.</li>
+<li>1-2 dakika bekle, sayfayı yenile (<kbd>F5</kbd>). Üstte şu yazı çıkar: <b>"Your site is live at https://KULLANICI-ADIN.github.io/kelime-atolyesi/"</b>.</li>
+<li>Bu adresi not et. Şimdilik açarsan "Google ile giriş yap" ekranını görürsün ama giriş henüz çalışmaz. Bir sonraki adım bunun için.</li>
+</ol>
+<div class="note">Sitede "Demo modu" yazıyorsa <code>firebase-config.js</code> doğru dolmamış ya da eski dosya yüklenmiş demektir. 6. adıma dön, dosyayı düzelt ve 11. bölümdeki yöntemle GitHub'a tekrar yükle.</div>
+<label class="check"><input type="checkbox" data-k="s8"> Site adresi alındı</label>
+</div>
+
+<div class="card" id="s9">
+<h2>9. Site adresini Firebase'e tanıt</h2>
+<div class="meta">≈ 2 dakika</div>
+<p>Firebase, Google girişine sadece izin verdiğin adreslerden izin verir. Bu adım yapılmazsa giriş "unauthorized-domain" hatası verir.</p>
+<ol>
+<li>Firebase konsolunda <b class="ui">Authentication</b> → üstteki <b class="ui">Settings</b> sekmesi.</li>
+<li>Soldaki listeden <b class="ui">Authorized domains</b>.</li>
+<li><b class="ui">Add domain</b>.</li>
+<li>Sadece şunu yaz: <code>KULLANICI-ADIN.github.io</code>. Başına <code>https://</code>, sonuna <code>/kelime-atolyesi</code> <b>ekleme</b>.</li>
+<li><b class="ui">Add</b>. Listede <code>localhost</code>, <code>...firebaseapp.com</code> gibi satırların yanında seninki de görünmeli.</li>
+</ol>
+<label class="check"><input type="checkbox" data-k="s9"> github.io adresi eklendi</label>
+</div>
+
+<div class="card" id="s10">
+<h2>10. İlk giriş, eski ilerlemeyi taşıma, arkadaşını ekleme</h2>
+<div class="meta">≈ 5 dakika</div>
+<p><b>A) İlk giriş</b></p>
+<ol>
+<li>Site adresini aç → <b class="ui">Google ile giriş yap</b> → açılan pencerede hesabını seç.</li>
+<li>Ana sayfada "Merhaba, …" ve isminin altında <b>"✓ Buluta kaydedildi"</b> yazısını görmelisin. Bu, Firebase bağlantısının çalıştığını gösterir.</li>
+<li>Kontrol için Firebase → Firestore → <b>Data</b> sekmesine bak: <code>users</code> adlı bir koleksiyon ve içinde senin kaydın oluşmuş olmalı.</li>
+</ol>
+<p><b>B) Eski ilerlemeni taşı</b> (isteğe bağlı)</p>
+<ol>
+<li>Eski Kelime Atölyesi'ni aç (daha önce gönderdiğim <code>kelime-atolyesi.html</code> dosyası ya da Claude'daki eski link).</li>
+<li>Profil ekranının altındaki <b class="ui">Yedekle / geri yükle</b> → <b class="ui">Kodu kopyala</b>.</li>
+<li>Yeni sitede ana sayfanın en altına in → <b>Hesap</b> kartı → <b class="ui">Yedek / eski ilerlemeyi içe aktar</b>.</li>
+<li>Alttaki kutuya kodu yapıştır → <b class="ui">İçe aktar</b> → çıkan iki profilden <b>kendininkini</b> seç.</li>
+<li>İçe aktarılan kelimeler lig puanı kazandırmaz (adil olsun diye). Puanlar bundan sonra öğrendiklerinden gelir.</li>
+</ol>
+<p><b>C) Arkadaşını ekle</b></p>
+<ol>
+<li>Arkadaşının e-postasının 5. adımdaki kurallarda olduğundan emin ol.</li>
+<li>Site adresini ona gönder. Kendi bilgisayarında açıp kendi Google hesabıyla giriş yapsın.</li>
+<li>Eski sitede onun da profili varsa aynı yöntemle (B) kendi ilerlemesini taşıyabilir; yedek kodunu sen kopyalayıp ona gönderebilirsin, o da kendi profilini seçer.</li>
+<li>Giriş yaptığı anda <b>Haftalık lig</b> ekranında görünür. İsmine dokununca öğrendiği kelimeleri görürsün.</li>
+</ol>
+<div class="note">Sitenin adresini tarayıcıda yer imlerine ekle. Telefonda da açılır: Chrome'da menü → <b class="ui">Ana ekrana ekle</b> ile uygulama gibi kullanabilirsin.</div>
+<label class="check"><input type="checkbox" data-k="s10"> Giriş çalışıyor, "Buluta kaydedildi" görünüyor</label>
+</div>
+
+<div class="card" id="s11">
+<h2>Kelime listesini güncelleme</h2>
+<p>Yeni kelime listesi (<code>words.js</code>) hazır olduğunda:</p>
+<ol>
+<li>GitHub'da <code>kelime-atolyesi</code> deposunu aç.</li>
+<li>Sağ üstteki <b class="ui">Add file</b> → <b class="ui">Upload files</b>.</li>
+<li>Yeni <code>words.js</code> dosyasını sürükle → <b class="ui">Commit changes</b>. Aynı isimdeki eski dosyanın yerine geçer.</li>
+<li>1-5 dakika bekle, sitede <kbd>Ctrl</kbd>+<kbd>F5</kbd> ile sayfayı yenile.</li>
+</ol>
+<p>Aynı yöntemle <code>app.js</code> ya da başka bir dosyanın yeni sürümünü de yükleyebilirsin. Kimsenin ilerlemesi bozulmaz: ilerleme kelimenin kendisine göre saklanıyor; liste büyüse, sırası değişse ya da bir kelime çıkarılsa bile.</p>
+</div>
+
+<div class="card" id="s12">
+<h2>Sorun giderme</h2>
+<table>
+<tr><th>Ne görüyorsun</th><th>Ne yapmalısın</th></tr>
+<tr><td>Sayfada "Demo modu" yazıyor</td><td><code>firebase-config.js</code> hâlâ <code>BURAYA...</code> değerlerini içeriyor ya da GitHub'a eski dosya yüklenmiş. 6. adımı kontrol et, dosyayı tekrar yükle, <kbd>Ctrl</kbd>+<kbd>F5</kbd>.</td></tr>
+<tr><td>"Bağlanılamadı — Firebase yüklenemedi"</td><td>İnternet bağlantını kontrol et. Devam ederse <code>firebase-config.js</code> içinde tırnak/virgül hatası olabilir.</td></tr>
+<tr><td>Giriş "unauthorized-domain" hatası veriyor</td><td>9. adım yapılmamış ya da adres yanlış yazılmış (<code>https://</code> ya da <code>/kelime-atolyesi</code> eklenmiş olabilir).</td></tr>
+<tr><td>"auth/configuration-not-found" ya da "operation-not-allowed"</td><td>3. adımda Google girişi açılmamış (Enabled değil).</td></tr>
+<tr><td>"Bu hesap listede yok"</td><td>Giriş yapılan e-posta 5. adımdaki listede yok ya da yanlış yazılmış (büyük harf, boşluk). Düzelt → Publish. Sitede çıkış yapıp tekrar gir.</td></tr>
+<tr><td>Giriş penceresi açılıp hemen kapanıyor ya da hiç açılmıyor</td><td>Tarayıcı açılır pencereleri engelliyor olabilir. Adres çubuğunun sağındaki engel simgesine tıklayıp bu siteye izin ver. Site ayrıca sayfa yönlendirmesiyle girişi dener.</td></tr>
+<tr><td>"⚠ Buluta ulaşılamadı"</td><td>İnternet yoksa ilerleme bu cihaza kaydedilir ve bağlantı gelince otomatik gönderilir. Bağlantı varken de sürüyorsa yanındaki hata kodunu bana gönder.</td></tr>
+<tr><td>Sitede 404 hatası</td><td>Dosyalar bir klasörün içinde yüklenmiş olabilir (7. adım, 6. madde) ya da Pages henüz hazır değil. 2 dakika bekle.</td></tr>
+<tr><td>Değişiklik sitede görünmüyor</td><td>GitHub Pages'in güncellenmesi birkaç dakika sürebilir. <kbd>Ctrl</kbd>+<kbd>F5</kbd> ile önbelleği atlayarak yenile.</td></tr>
+</table>
+<p style="margin-top:14px">Takıldığın yerde ekranın görüntüsünü ya da ekrandaki hata yazısını bana gönder, nerede olduğunu birlikte bulalım.</p>
+</div>
+
+<div class="card">
+<h2>Bilmekte fayda var</h2>
+<ul>
+<li><b>Maliyet:</b> Firebase'in ücretsiz planı günde 50.000 okuma ve 20.000 yazmaya izin veriyor. İki-üç kişilik kullanım bunun çok altında kalır. Ödeme bilgisi eklemediğin sürece sürpriz fatura çıkması mümkün değil.</li>
+<li><b>Aynı anda iki cihaz:</b> Aynı hesapla iki cihazda aynı anda çalışırsan son kaydeden geçerli olur. Bir cihazdan diğerine geçtiğinde sayfayı yenilemen yeterli.</li>
+<li><b>Okul ağı:</b> Site <code>github.io</code> ve Google'ın adreslerini kullanıyor. Bunlar genelde engelli olmadığı için kampüste de açılması beklenir.</li>
+<li><b>Lig kuralı:</b> Bir kelime ya da kalıp ilk kez "öğrenildi" seviyesine çıktığında 1 puan (ilk pratiğini hatasız geçtiğinde ya da sonraki tekrarda doğru bildiğinde). Her kelimeden bir kez puan alınır. Lig her pazartesi sıfırlanır.</li>
+</ul>
+</div>
+</div>
+<script>
+(function(){
+  var K='ka-kurulum';var st={};try{st=JSON.parse(localStorage.getItem(K)||'{}');}catch(e){}
+  var boxes=[].slice.call(document.querySelectorAll('input[data-k]'));
+  function upd(){var n=0;boxes.forEach(function(b){var c=b.closest('.card');if(b.checked){n++;c.classList.add('done');}else c.classList.remove('done');});
+    document.getElementById('pbar').style.width=Math.round(n/boxes.length*100)+'%';
+    document.getElementById('ptxt').textContent=n+' / '+boxes.length+' adım tamamlandı';}
+  boxes.forEach(function(b){b.checked=!!st[b.dataset.k];b.addEventListener('change',function(){st[b.dataset.k]=b.checked;try{localStorage.setItem(K,JSON.stringify(st));}catch(e){}upd();});});
+  upd();
+})();
+</script>
+</body>
+</html>
