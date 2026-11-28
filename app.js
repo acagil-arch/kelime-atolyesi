@@ -31,7 +31,7 @@ const LEGACY_PHRASES=["as soon as possible","on the other hand","in other words"
 let storageOk=true;
 let LANG=(()=>{try{return localStorage.getItem('ka-lang')==='en'?'en':'tr';}catch(e){return 'tr';}})();
 function L(en,tr){return LANG==='en'?en:tr;}
-function np(n){return{name:n||'Ben',batchSize:10,reviewCap:40,today:null,words:{},log:{},phraseToday:null,phrases:{},orphW:{},orphP:{}};}
+function np(n){return{name:n||'Ben',batchSize:10,reviewCap:40,levels:null,topics:null,prefsSet:false,today:null,words:{},log:{},phraseToday:null,phrases:{},orphW:{},orphP:{}};}
 function freshDB(name){return{profiles:{me:np(name)},custom:[],customPhrases:[],customOrder:[],lang:LANG,points:{total:0,weekly:{},awarded:{}}};}
 let DB=freshDB(), P='me', V={name:'boot'}, S=null;
 let WORDS=BASE_WORDS.slice(), PHRASES=BASE_PHRASES.slice(), BW_MAP={}, BP_MAP={};
@@ -42,13 +42,13 @@ function wKey(i){return i<BASE_WORDS.length?'b:'+norm(BASE_WORDS[i][0]):'c:'+(i-
 function pKey(i){return i<BASE_PHRASES.length?'b:'+norm(BASE_PHRASES[i][0]):'c:'+(i-BASE_PHRASES.length);}
 function wIdx(k){k=String(k);if(k.startsWith('c:')){const n=parseInt(k.slice(2));return n>=0&&n<(DB.custom||[]).length?BASE_WORDS.length+n:-1;}const i=BW_MAP[k.slice(2)];return i===undefined?-1:i;}
 function pIdx(k){k=String(k);if(k.startsWith('c:')){const n=parseInt(k.slice(2));return n>=0&&n<(DB.customPhrases||[]).length?BASE_PHRASES.length+n:-1;}const i=BP_MAP[k.slice(2)];return i===undefined?-1:i;}
-function okWd(w){return w&&typeof w==='object'?{box:Math.min(5,Math.max(0,parseInt(w.box)||0)),due:String(w.due||todayStr()),ok:parseInt(w.ok)||0,bad:parseInt(w.bad)||0}:null;}
+function okWd(w){if(!w||typeof w!=='object')return null;const r={box:Math.min(5,Math.max(0,parseInt(w.box)||0)),due:String(w.due||todayStr()),ok:parseInt(w.ok)||0,bad:parseInt(w.bad)||0};if(w.known)r.known=1;return r;}
 function ser(){
   const p=prof(),o={};
   const mapOut=(obj,keyFn,orph)=>{const r=Object.assign({},orph||{});for(const i in obj)r[keyFn(+i)]=obj[i];return r;};
   const dayOut=(d,keyFn)=>d?Object.assign({},d,{ids:d.ids.map(keyFn)}):null;
   o.v=2;
-  o.profile={name:p.name,batchSize:p.batchSize,reviewCap:p.reviewCap,log:p.log,words:mapOut(p.words,wKey,p.orphW),phrases:mapOut(p.phrases,pKey,p.orphP),today:dayOut(p.today,wKey),phraseToday:dayOut(p.phraseToday,pKey)};
+  o.profile={name:p.name,batchSize:p.batchSize,reviewCap:p.reviewCap,levels:p.levels,topics:p.topics,prefsSet:p.prefsSet,log:p.log,words:mapOut(p.words,wKey,p.orphW),phrases:mapOut(p.phrases,pKey,p.orphP),today:dayOut(p.today,wKey),phraseToday:dayOut(p.phraseToday,pKey)};
   o.custom=DB.custom;o.customPhrases=DB.customPhrases;o.customOrder=DB.customOrder;o.lang=DB.lang;o.points=DB.points;
   return o;
 }
@@ -65,6 +65,8 @@ function deser(d){
   DB=db;rebuildWords();rebuildPhrases();
   const s=d.profile||{},p=np(String(s.name||'Ben').slice(0,20));
   p.batchSize=Math.min(50,Math.max(1,parseInt(s.batchSize)||10));
+  const strArr=a=>Array.isArray(a)?a.filter(x=>typeof x==='string').slice(0,50):null;
+  p.levels=strArr(s.levels);p.topics=strArr(s.topics);p.prefsSet=!!s.prefsSet;
   p.reviewCap=s.reviewCap===0?0:Math.min(500,Math.max(5,parseInt(s.reviewCap)||40));
   p.log=(s.log&&typeof s.log==='object')?s.log:{};
   const mapIn=(obj,idxFn,dst,orph)=>{if(!obj||typeof obj!=='object')return;for(const k in obj){const w=okWd(obj[k]);if(!w)continue;const i=idxFn(k);if(i<0)orph[k]=w;else if(!dst[i]||dst[i].box<w.box)dst[i]=w;}};
@@ -83,6 +85,30 @@ function legacyToV2(d,pk){
   const m=(obj,f)=>{const r={};if(obj&&typeof obj==='object')for(const k in obj)r[f(k)]=obj[k];return r;};
   const day=(x,f)=>x&&Array.isArray(x.ids)?Object.assign({},x,{ids:x.ids.map(f)}):null;
   return{v:2,profile:{name:src.name,batchSize:src.batchSize,log:src.log,words:m(src.words,wk),phrases:m(src.phrases,pk2),today:day(src.today,wk),phraseToday:day(src.phraseToday,pk2)},custom:d.custom,customPhrases:d.customPhrases,customOrder:d.customOrder,lang:d.lang};
+}
+
+// ---------- Seviye ve ilgi alanı ----------
+const LEVEL_LIST=(Array.isArray(window.LEVELS)&&LEVELS.length)?LEVELS:[{id:'A1'},{id:'A2'},{id:'B1'},{id:'B2'},{id:'C1'},{id:'C2'}];
+const TOPIC_LIST=Array.isArray(window.TOPICS)?TOPICS:[];
+const lvName=id=>{const x=LEVEL_LIST.find(l=>l.id===id);return x?(LANG==='en'?(x.en||x.id):(x.tr||x.id)):id;};
+const tpName=id=>{const x=TOPIC_LIST.find(t=>t.id===id);return x?(LANG==='en'?(x.en||x.id):(x.tr||x.id)):id;};
+function wordLevel(i){return i<BASE_WORDS.length?String(BASE_WORDS[i][5]||''):'';}
+function wordTopics(i){return i<BASE_WORDS.length?String(BASE_WORDS[i][6]||'').split('|').map(s=>s.trim()).filter(Boolean):[];}
+// Kendi eklediğin kelimeler her zaman dahil; etiketi olmayan kelimeler de filtreye takılmaz.
+function matchesSel(levels,topics,i){
+  if(i>=BASE_WORDS.length)return true;
+  const lv=wordLevel(i);
+  if(levels&&levels.length&&lv&&!levels.includes(lv))return false;
+  const tp=wordTopics(i);
+  if(topics&&topics.length&&tp.length&&!tp.some(t=>topics.includes(t)))return false;
+  return true;
+}
+function matchesPrefs(p,i){return matchesSel(p.levels,p.topics,i);}
+function poolIds(p){const r=[];for(let i=0;i<WORDS.length;i++)if(matchesPrefs(p,i))r.push(i);return r;}
+function prefsSummary(p){
+  const l=(p.levels&&p.levels.length&&p.levels.length<LEVEL_LIST.length)?p.levels.join(', '):L('all levels','tüm seviyeler');
+  const t=(p.topics&&p.topics.length&&p.topics.length<TOPIC_LIST.length)?p.topics.map(tpName).join(', '):L('all topics','tüm konular');
+  return l+' · '+t;
 }
 
 // ---------- Puan / lig ----------
@@ -108,6 +134,8 @@ function weekPts(points,wk){return(points&&points.weekly&&parseInt(points.weekly
 // ---------- Kayıt ve senkronizasyon ----------
 const CFG=window.FIREBASE_CONFIG||{};
 const DEMO=!CFG.apiKey||/^BURAYA/.test(CFG.apiKey);
+// Firebase JS SDK sürümü (yapay zekâ modülü firebase-ai.js için 11.8 ve üstü gerekir).
+const SDK_BASE='https://www.gstatic.com/firebasejs/'+(window.FIREBASE_SDK_VERSION||'13.4.0')+'/';
 let FB=null, UID=null, USER=null, OTHERS={}, UNSUB=[], writeTimer=null, MY_REVS=new Set(), SYNC='', LAST_SUM='', FRIEND={};
 function recentWeeks(w){const o={},keys=Object.keys(w||{}).sort().slice(-12);keys.forEach(k=>o[k]=w[k]);return o;}
 function readCache(){try{const r=localStorage.getItem(CACHE+UID);return r?JSON.parse(r):null;}catch(e){storageOk=false;return null;}}
@@ -153,7 +181,7 @@ window.addEventListener('online',()=>{if(SYNC==='err')pushCloud();});
 window.addEventListener('beforeunload',()=>{if(writeTimer)pushCloud();});
 
 async function initFirebase(){
-  const base='https://www.gstatic.com/firebasejs/10.12.2/';
+  const base=SDK_BASE;
   const [appM,au,fs]=await Promise.all([import(base+'firebase-app.js'),import(base+'firebase-auth.js'),import(base+'firebase-firestore.js')]);
   const app=appM.initializeApp(CFG);
   const auth=au.getAuth(app);
@@ -404,6 +432,191 @@ function applyImport(v2){
   LANG=DB.lang;save();
   V={name:'home',msg:L('Progress imported.','İlerleme içe aktarıldı.')};render();window.scrollTo(0,0);
 }
+
+// ---------- Seviye ve ilgi alanı seçimi ----------
+function prefsView(first){
+  const p=prof();
+  if(!V.selL)V.selL=(p.levels&&p.levels.length)?p.levels.slice():[];
+  if(!V.selT)V.selT=(p.topics&&p.topics.length)?p.topics.slice():TOPIC_LIST.map(t=>t.id);
+  const sl=V.selL,st=V.selT;
+  // Her seçenek için, diğer seçim sabitken kaç kelime olduğunu göster.
+  const countL=id=>{let n=0;for(let i=0;i<BASE_WORDS.length;i++)if(wordLevel(i)===id&&matchesSel(null,st,i))n++;return n;};
+  const countT=id=>{let n=0;for(let i=0;i<BASE_WORDS.length;i++)if(wordTopics(i).includes(id)&&matchesSel(sl,null,i))n++;return n;};
+  let total=0;for(let i=0;i<BASE_WORDS.length;i++)if(matchesSel(sl,st,i))total++;
+  let h='';
+  if(first)h+=langBtns()+'<h1>'+L('Welcome, ','Hoş geldin, ')+esc(p.name)+'</h1><p class="sub">'+L("Let's tailor the words to you. You can change this any time from Settings.",'Kelimeleri sana göre ayarlayalım. Bunu istediğin zaman Ayarlar\'dan değiştirebilirsin.')+'</p>';
+  else h+='<div class="top"><button class="link" onclick="V.selL=null;V.selT=null;go(\'home\')">'+L('‹ Back','‹ Geri')+'</button><div class="ttl">'+L('Level & interests','Seviye ve ilgi alanları')+'</div><span></span></div>';
+  h+='<div class="card"><h3>1. '+L('Your level','Seviyen')+'</h3><div class="sub">'+L('Pick your level and the one above it — words you already know can be skipped with one tap.','Kendi seviyeni ve bir üstünü seçmeni öneririz — zaten bildiğin kelimeleri tek dokunuşla atlayabilirsin.')+'</div><div class="btnrow">';
+  h+=LEVEL_LIST.map(l=>{const on=sl.includes(l.id),n=countL(l.id);return '<button class="btn '+(on?'primary':'')+'" onclick="togglePref(\'L\',\''+esc(l.id)+'\')">'+esc(lvName(l.id))+' <span style="opacity:.7;font-weight:400">('+n+')</span></button>';}).join('');
+  h+='</div></div>';
+  h+='<div class="card"><h3>2. '+L('Interests','İlgi alanların')+'</h3><div class="sub">'+L('Which areas do you want words from? Choose as many as you like.','Hangi alanlardan kelime öğrenmek istersin? İstediğin kadar seçebilirsin.')+'</div><div class="btnrow">';
+  h+=TOPIC_LIST.map(t=>{const on=st.includes(t.id),n=countT(t.id);return '<button class="btn '+(on?'primary':'')+'" onclick="togglePref(\'T\',\''+esc(t.id)+'\')">'+(t.icon?esc(t.icon)+' ':'')+esc(tpName(t.id))+' <span style="opacity:.7;font-weight:400">('+n+')</span></button>';}).join('');
+  h+='</div><div class="btnrow"><button class="link" onclick="V.selT=TOPIC_LIST.map(t=>t.id);render()">'+L('Select all','Hepsini seç')+'</button></div></div>';
+  const ok=sl.length>0&&st.length>0;
+  h+='<div class="card" style="text-align:center"><div class="sub">'+L('Words matching your selection','Seçimine uyan kelime sayısı')+'</div><div class="score" style="font-size:2.4rem">'+total+'</div>';
+  if(!sl.length)h+='<div class="hint">'+L('Choose at least one level.','En az bir seviye seç.')+'</div>';
+  else if(!st.length)h+='<div class="hint">'+L('Choose at least one interest.','En az bir ilgi alanı seç.')+'</div>';
+  else if(!total)h+='<div class="hint">'+L('There are no words for this selection yet — new words are coming soon. Add a nearby level or another topic for now.','Bu seçime uygun kelime henüz yok — yeni kelimeler yakında eklenecek. Şimdilik yakın bir seviye ya da başka bir konu ekle.')+'</div>';
+  h+='<div class="btnrow" style="justify-content:center"><button class="btn primary" '+(ok&&total?'':'disabled')+' onclick="savePrefs()">'+(first?L('Start learning →','Öğrenmeye başla →'):L('Save','Kaydet'))+'</button></div></div>';
+  return h;
+}
+function togglePref(kind,id){
+  const a=kind==='L'?V.selL:V.selT,i=a.indexOf(id);
+  if(i>=0)a.splice(i,1);else a.push(id);
+  render();
+}
+function savePrefs(){
+  const p=prof();
+  p.levels=V.selL.slice();p.topics=V.selT.slice();p.prefsSet=true;
+  // Henüz başlanmamış bugünkü paketi yeni seçime göre yeniden oluştur.
+  if(p.today&&!p.today.introduced)p.today=null;
+  V.selL=null;V.selT=null;
+  save();go('home');
+}
+
+// ---------- Yapay zekâ ile kelime ekleme (Firebase AI Logic + Gemini) ----------
+// Kullanıcı kelime listesi yazar ya da notlarının fotoğrafını yükler; Gemini anlam, tür, seviye
+// ve örnek cümle hazırlar. Kullanıcı önizlemede düzeltir, sonra kendi listesine ekler.
+const AI_MODELS=(Array.isArray(window.AI_MODELS)&&window.AI_MODELS.length)?window.AI_MODELS:['gemini-3.8-flash','gemini-3.5-flash-lite'];
+const AI_MAX=40;
+let AIM=null;
+async function aiModule(){
+  if(AIM)return AIM;
+  if(DEMO||!FB)throw{code:'demo'};
+  const m=await import(SDK_BASE+'firebase-ai.js');
+  const ai=m.getAI(FB.app,{backend:new m.GoogleAIBackend()});
+  AIM={m,ai};return AIM;
+}
+function parseAIJSON(txt){
+  let s=String(txt||'').trim().replace(/^```(?:json)?/i,'').replace(/```$/,'').trim();
+  try{return JSON.parse(s);}catch(e){}
+  const a=s.indexOf('['),b=s.lastIndexOf(']');
+  if(a>=0&&b>a){try{return JSON.parse(s.slice(a,b+1));}catch(e){}}
+  throw{code:'bad_json'};
+}
+async function aiGenerate(parts){
+  const A=await aiModule();
+  let last=null;
+  for(const name of AI_MODELS){
+    try{
+      const model=A.m.getGenerativeModel(A.ai,{model:name,generationConfig:{responseMimeType:'application/json',temperature:0.4}});
+      const r=await model.generateContent(parts);
+      return parseAIJSON(r.response.text());
+    }catch(e){
+      last=e;
+      const msg=String(e&&(e.message||e.code)||'');
+      // Model bulunamadıysa/desteklenmiyorsa sıradakini dene; diğer hatalarda dur.
+      if(!/not.?found|404|not supported|unsupported|is not available/i.test(msg))break;
+    }
+  }
+  throw last||{code:'unknown'};
+}
+const AI_FIELDS='Her öğe için şu alanları içeren bir JSON dizisi döndür (başka hiçbir metin yazma):\n'+
+  '- word: İngilizce kelime ya da kalıp (küçük harf; özel isimse olduğu gibi)\n'+
+  '- pos: kısa tür: n. / v. / adj. / adv. / phr. / prep. / conj.\n'+
+  '- meaning: kısa ve doğru Türkçe anlamı (en fazla 4-5 kelime; birden fazla anlam varsa en yaygın 1-2 tanesi, virgülle)\n'+
+  '- level: CEFR seviyesi tahmini: A1, A2, B1, B2, C1 ya da C2\n'+
+  '- sentence: kelimeyi doğal kullanan, 6-14 kelimelik, kelimenin seviyesine uygun bir İngilizce cümle; cümledeki kelimeyi {süslü parantez} içine al\n'+
+  '- tr: o cümlenin doğal Türkçe çevirisi\n'+
+  'Örnek: [{"word":"negotiate","pos":"v.","meaning":"müzakere etmek, pazarlık etmek","level":"B2","sentence":"We need to {negotiate} a better price with the supplier.","tr":"Tedarikçiyle daha iyi bir fiyat için pazarlık yapmamız gerekiyor."}]';
+function aiTextPrompt(words){
+  return 'Sen Türk öğrencilere İngilizce öğreten deneyimli bir öğretmensin. Aşağıdaki İngilizce kelime/kalıpların her biri için bir sözlük kartı hazırla. Yazım hatası varsa doğru yazımı kullan. İngilizce olmayan ya da anlamsız girişleri atla.\n\n'+AI_FIELDS+'\n\nKelimeler:\n'+words.join('\n');
+}
+const AI_PHOTO_PROMPT='Sen Türk öğrencilere İngilizce öğreten deneyimli bir öğretmensin. Bu fotoğraf bir öğrencinin İngilizce kelime notları, defteri, ders kitabı sayfası ya da bir metin olabilir. '+
+  'Fotoğraftaki öğrenilmek istenen İngilizce kelime ve kalıpları çıkar (en fazla '+AI_MAX+'). El yazısını dikkatle oku. Notta kelimenin yanında Türkçe anlam yazılmışsa ve doğruysa o anlamı kullan. '+
+  'Düz bir metin sayfasıysa öğrenci için öğrenmeye değer, temel olmayan kelimeleri seç (the, and, is gibi çok temel kelimeleri alma). Okunamayan kelimeleri atla, tahmin uydurma.\n\n'+AI_FIELDS;
+
+// Fotoğrafı küçült (en uzun kenar 1600 px, JPEG) ve base64'e çevir.
+function imageToPart(file){
+  return new Promise((resolve,reject)=>{
+    const img=new Image(),url=URL.createObjectURL(file);
+    img.onload=()=>{
+      const k=Math.min(1,1600/Math.max(img.width,img.height));
+      const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      URL.revokeObjectURL(url);
+      const data=c.toDataURL('image/jpeg',0.85).split(',')[1];
+      resolve({inlineData:{data,mimeType:'image/jpeg'}});
+    };
+    img.onerror=()=>{URL.revokeObjectURL(url);reject({code:'bad_image'});};
+    img.src=url;
+  });
+}
+function aiErrText(e){
+  const c=String(e&&(e.code||'')),m=String(e&&e.message||'');
+  if(c==='demo')return L('AI features work only on the real site (not in demo mode).','Yapay zekâ özellikleri sadece gerçek sitede çalışır (demo modunda değil).');
+  if(c==='bad_image')return L('This image could not be read. Try a JPG or PNG photo.','Bu görsel okunamadı. JPG ya da PNG bir fotoğraf dene.');
+  if(c==='bad_json'||c==='empty')return L('The AI response could not be understood. Please try again.','Yapay zekânın cevabı anlaşılamadı. Lütfen tekrar dene.');
+  if(/429|quota|resource.?exhausted|rate/i.test(m))return L('The free AI limit is busy right now. Wait a minute and try again.','Ücretsiz yapay zekâ sınırı şu an dolu. Bir dakika bekleyip tekrar dene.');
+  if(/api.?not.?enabled|has not been used|disabled|PERMISSION_DENIED|403/i.test(m))return L('AI Logic is not enabled in Firebase yet (Firebase → AI Logic → Gemini Developer API).','Firebase\'de AI Logic henüz açılmamış (Firebase → AI Logic → Gemini Developer API).');
+  if(/network|failed to fetch|import/i.test(m))return L('Could not connect. Check your internet connection.','Bağlanılamadı. İnternet bağlantını kontrol et.');
+  return L('AI request failed','Yapay zekâ isteği başarısız oldu')+(m?' ('+m.slice(0,140)+')':'');
+}
+function normalizeAI(data){
+  if(!Array.isArray(data))throw{code:'bad_json'};
+  const lv=['A1','A2','B1','B2','C1','C2'],seen=new Set(),out=[];
+  for(const o of data){
+    if(!o||!o.word||!o.meaning||!o.sentence)continue;
+    const w=String(o.word).trim().slice(0,60);if(!w)continue;
+    const k=norm(w);if(seen.has(k))continue;seen.add(k);
+    const dup=findWordMatch(w)>-1;
+    out.push({w,pos:String(o.pos||'—').slice(0,12),meaning:String(o.meaning).slice(0,120),level:lv.includes(String(o.level).toUpperCase())?String(o.level).toUpperCase():'',sentence:wrapWordInSentence(w,String(o.sentence).slice(0,300)),tr:String(o.tr||'').slice(0,300),keep:!dup,dup});
+    if(out.length>=AI_MAX)break;
+  }
+  if(!out.length)throw{code:'empty'};
+  return out;
+}
+async function aiFromText(){
+  const ta=$('#ai-text');const raw=(ta&&ta.value||'').trim();
+  V.aiText=raw;
+  const words=raw.split(/[\n,;]+/).map(s=>s.trim()).filter(Boolean);
+  if(!words.length){V.aiError=L('Write at least one word.','En az bir kelime yaz.');render();return;}
+  if(words.length>AI_MAX){V.aiError=L('At most '+AI_MAX+' words at a time.','Bir seferde en fazla '+AI_MAX+' kelime.');render();return;}
+  V.aiLoading=true;V.aiError=null;render();
+  try{V.aiPreview=normalizeAI(await aiGenerate([aiTextPrompt(words)]));}
+  catch(e){V.aiError=aiErrText(e);}
+  V.aiLoading=false;render();
+}
+async function aiFromPhoto(input){
+  const f=input&&input.files&&input.files[0];if(!f)return;
+  V.aiLoading=true;V.aiError=null;render();
+  try{const part=await imageToPart(f);V.aiPreview=normalizeAI(await aiGenerate([AI_PHOTO_PROMPT,part]));}
+  catch(e){V.aiError=aiErrText(e);}
+  V.aiLoading=false;render();
+}
+function aiEdit(i,field,el){const x=V.aiPreview&&V.aiPreview[i];if(!x)return;if(field==='keep')x.keep=el.checked;else x[field]=el.value;}
+function aiAccept(startNow){
+  const list=(V.aiPreview||[]).filter(x=>x.keep&&x.w.trim()&&x.meaning.trim());
+  if(!list.length){V.aiError=L('Select at least one word.','En az bir kelime seç.');render();return;}
+  addCustomEntries(list.map(x=>[x.w.trim(),x.pos,x.meaning.trim(),wrapWordInSentence(x.w.trim(),x.sentence),x.tr,'ai','',x.level]));
+  const n=list.length;
+  V.aiPreview=null;V.aiOpen=false;V.aiText='';V.aiError=null;
+  save();
+  if(startNow){startFromSource('ai');return;}
+  V.msg=L(n+' words added. They will come first in your next batches.',n+' kelime eklendi. Sonraki paketlerinde öncelikli olarak gelecek.');
+  render();window.scrollTo(0,0);
+}
+function aiCard(){
+  let h='<div style="margin:12px 0 16px;padding:14px;border:1px solid var(--accent);border-radius:14px;background:var(--soft)">';
+  h+='<b>✨ '+L('Add with AI','Yapay zekâ ile ekle')+'</b><div class="sub">'+L('Write the words or upload a photo of your notes — meaning, level and an example sentence are prepared automatically.','Kelimeleri yaz ya da notlarının fotoğrafını yükle — anlamı, seviyesi ve örnek cümlesi otomatik hazırlanır.')+'</div>';
+  if(DEMO)h+='<div class="sub" style="margin-top:6px">'+L('(Works only on the real site, not in demo mode.)','(Sadece gerçek sitede çalışır, demo modunda değil.)')+'</div>';
+  if(V.aiLoading){
+    return h+'<div class="hint" style="color:var(--accent);margin-top:10px">⏳ '+L('Preparing words… this can take 10–30 seconds.','Kelimeler hazırlanıyor… 10-30 saniye sürebilir.')+'</div></div>';
+  }
+  if(V.aiPreview){
+    const pv=V.aiPreview,dupN=pv.filter(x=>x.dup).length;
+    h+='<div class="sub" style="margin-top:10px">'+L('Check the list. Fix anything that was read wrong, untick what you don\'t want.','Listeyi kontrol et. Yanlış okunanları düzelt, istemediklerinin işaretini kaldır.')+(dupN?' '+L(dupN+' already in your list are unticked.',dupN+' tanesi zaten listende olduğu için işaretsiz.'):'')+'</div>';
+    h+='<div style="margin-top:8px">'+pv.map((x,i)=>'<div class="row" style="align-items:flex-start;gap:10px"><input type="checkbox" '+(x.keep?'checked':'')+' onchange="aiEdit('+i+',\'keep\',this)" style="width:20px;height:20px;margin-top:10px;accent-color:var(--accent)"><div style="flex:1;min-width:0;display:grid;gap:6px"><div style="display:flex;gap:6px"><input type="text" value="'+esc(x.w)+'" oninput="aiEdit('+i+',\'w\',this)" style="flex:1;padding:8px 10px;font-weight:700" aria-label="'+L('Word','Kelime')+'"><span class="pos" style="align-self:center">'+esc(x.pos)+(x.level?' · '+esc(x.level):'')+'</span></div><input type="text" value="'+esc(x.meaning)+'" oninput="aiEdit('+i+',\'meaning\',this)" style="padding:8px 10px" aria-label="'+L('Meaning','Anlam')+'"><div class="sub">'+hl(x.sentence)+'<br>'+esc(x.tr)+(x.dup?'<br><span style="color:var(--warn)">'+L('Already in your list','Zaten listende var')+'</span>':'')+'</div></div></div>').join('')+'</div>';
+    if(V.aiError)h+='<div class="hint">'+esc(V.aiError)+'</div>';
+    h+='<div class="btnrow"><button class="btn primary" onclick="aiAccept(true)">'+L('Add and learn now','Ekle ve hemen öğren')+'</button><button class="btn" onclick="aiAccept(false)">'+L('Just add','Sadece ekle')+'</button><button class="btn ghost" onclick="V.aiPreview=null;V.aiError=null;render()">'+L('Cancel','Vazgeç')+'</button></div>';
+    return h+'</div>';
+  }
+  h+='<textarea id="ai-text" style="margin-top:10px;font-family:inherit;font-size:.95rem" placeholder="'+L('e.g. negotiate, reluctant, take over, thrive (one per line or comma-separated, max '+AI_MAX+')','örn. negotiate, reluctant, take over, thrive (her satıra bir tane ya da virgülle, en fazla '+AI_MAX+')')+'">'+esc(V.aiText||'')+'</textarea>';
+  h+='<div class="btnrow"><button class="btn primary" onclick="aiFromText()">✨ '+L('Prepare from list','Listeden hazırla')+'</button>';
+  h+='<label class="btn" style="cursor:pointer">📷 '+L('From a photo','Fotoğraftan')+'<input type="file" accept="image/*" style="display:none" onchange="aiFromPhoto(this)"></label></div>';
+  if(V.aiError)h+='<div class="hint">'+esc(V.aiError)+'</div>';
+  return h+'</div>';
+}
 // ---------- Mantık ----------
 function learningOrder(){
   const custom=DB.custom||[];
@@ -487,7 +700,7 @@ function pickNextIds(p,n){
   const picked=[];
   for(const id of learningOrder()){
     if(picked.length>=n)break;
-    if(learned.has(id)||pending.has(id))continue;
+    if(learned.has(id)||pending.has(id)||!matchesPrefs(p,id))continue;
     picked.push(id);
   }
   return picked;
@@ -632,6 +845,7 @@ function render(){
   else if(!UID)h+=loginView();
   else if(V.name==='home')h+=homeView();
   else if(V.name==='league')h+=leagueView();
+  else if(V.name==='prefs')h+=prefsView(false);
   else if(V.name==='friend')h+=friendView();
   else if(V.name==='learn')h+=learnView();
   else if(V.name==='plearn')h+=phraseLearnView();
@@ -655,6 +869,7 @@ function step(n,title,sub,done,enabled,label,click){
 }
 function customWordsCard(){
   let h='<div class="card"><h3>'+L('Add your own words','Kendi kelimeni ekle')+'</h3><div class="sub">'+L('Add any word you like to the bank — it will automatically show up in future batches.','Kelime bankasına istediğin kelimeyi ekle — eklediklerin ileriki paketlerde otomatik karşına çıkar.')+'</div>';
+  h+=aiCard();
   h+='<div class="btnrow"><button class="btn '+(V.addWord?'':'primary')+'" onclick="V.addWord=!V.addWord;V.cwError=null;V.cwDupWord=null;V.cwDupMsg=null;V.cwPending=null;render()">'+(V.addWord?L('Cancel','Vazgeç'):'+ '+L('Add word','Kelime ekle'))+'</button></div>';
   if(V.addWord){
     if(V.cwDupWord){
@@ -795,7 +1010,9 @@ function skipBulkDup(){bulkAddWords('skip');}
 function cancelBulkDup(){V.bulkDupList=null;V.bulkRawCache=null;render();}
 function settingsCard(p){
   const cur=p.batchSize||10, presets=[5,10,15,20];
-  let h='<div class="card"><h3>'+L('Settings','Ayarlar')+'</h3><div class="sub">'+L('How many new words do you want to study at a time?','Her seferinde kaç yeni kelime çalışmak istersin?')+'</div>';
+  let h='<div class="card"><h3>'+L('Settings','Ayarlar')+'</h3>';
+  h+='<div class="sub">'+L('Level and interests','Seviye ve ilgi alanları')+': <b>'+esc(prefsSummary(p))+'</b></div><div class="btnrow" style="margin-top:6px;margin-bottom:14px"><button class="btn" onclick="go(\'prefs\')">🎯 '+L('Change','Değiştir')+'</button></div>';
+  h+='<div class="sub">'+L('How many new words do you want to study at a time?','Her seferinde kaç yeni kelime çalışmak istersin?')+'</div>';
   h+='<div class="btnrow">'+presets.map(n=>'<button class="btn '+(cur===n?'primary':'')+'" onclick="setBatchSize('+n+')">'+n+'</button>').join('');
   h+='<button class="btn '+(presets.includes(cur)?'':'primary')+'" onclick="V.editBatch=!V.editBatch;render()">'+(presets.includes(cur)?L('Other','Diğer'):cur+L(' (custom)',' (özel)'))+'</button></div>';
   if(V.editBatch){
@@ -807,21 +1024,25 @@ function settingsCard(p){
   return h+'</div>';
 }
 function homeView(){
-  const p=prof();const ch1=ensureToday(p),ch2=ensurePhraseToday(p);if(ch1||ch2)save();
+  const p=prof();
+  if(!p.prefsSet)return prefsView(true);
+  const ch1=ensureToday(p),ch2=ensurePhraseToday(p);if(ch1||ch2)save();
+  const pool=poolIds(p),inPool=pool.filter(i=>p.words[i]).length;
   const st=stats(p),t=p.today,dlog=p.log[todayStr()]||{answered:0,correct:0};
   const pst=phraseStats(p),pt=p.phraseToday;
   const acc=dlog.answered?Math.round(dlog.correct/dlog.answered*100)+'%':'—';
-  const pct=Math.round(st.learned/WORDS.length*100);
+  const pct=pool.length?Math.round(inPool/pool.length*100):0;
   const dateTxt=new Date().toLocaleDateString(LANG==='en'?'en-US':'tr-TR',{weekday:'long',day:'numeric',month:'long'});
   let h='<div class="top"><span class="sub">'+esc(dateTxt)+'</span>'+langBtns()+'</div>';
   h+='<h1>'+L('Hello, ','Merhaba, ')+esc(p.name)+'</h1><div id="sync" class="sync'+(SYNC==='err'?' err':'')+'">'+syncText()+'</div>';
   if(V.msg)h+='<div class="msg">'+esc(V.msg)+'</div>';
-  h+='<div class="grid2" style="margin-top:14px"><div class="stat"><div class="num">'+st.learned+'<span class="sub"> / '+WORDS.length+'</span></div><div class="lbl">'+L('Words learned','Öğrenilen kelime')+'</div></div><div class="stat"><div class="num">'+st.mastered+'</div><div class="lbl">'+L('Words mastered','Ustalaşılan kelime')+'</div></div><div class="stat"><div class="num">'+st.streak+'</div><div class="lbl">'+L('Day streak','Gün serisi')+'</div></div><div class="stat"><div class="num">'+acc+'</div><div class="lbl">'+L("Today's accuracy",'Bugünkü doğruluk')+'</div></div></div>';
+  h+='<div class="grid2" style="margin-top:14px"><div class="stat"><div class="num">'+inPool+'<span class="sub"> / '+pool.length+'</span></div><div class="lbl">'+L('Words learned (your selection)','Öğrenilen kelime (seçimin)')+'</div></div><div class="stat"><div class="num">'+st.mastered+'</div><div class="lbl">'+L('Words mastered','Ustalaşılan kelime')+'</div></div><div class="stat"><div class="num">'+st.streak+'</div><div class="lbl">'+L('Day streak','Gün serisi')+'</div></div><div class="stat"><div class="num">'+acc+'</div><div class="lbl">'+L("Today's accuracy",'Bugünkü doğruluk')+'</div></div></div>';
   h+='<div class="bar"><i style="width:'+pct+'%"></i></div><div class="sub">'+L('Overall progress','Genel ilerleme')+' %'+pct+'</div>';
   h+=leagueCard();
   h+='<div class="card"><h3>'+L('Study plan','Çalışma planı')+'</h3>';
+  h+='<div class="sub" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">🎯 '+esc(prefsSummary(p))+'<button class="link" onclick="go(\'prefs\')">'+L('Change','Değiştir')+'</button></div>';
   if(!t.ids.length){
-    h+='<p class="sub">'+L("You've completed every word in the bank. You can keep reinforcing mastery with reviews.",'Kelime bankasındaki tüm kelimeleri tamamladın. Tekrarlarla ustalığı pekiştirmeye devam edebilirsin.')+'</p>';
+    h+='<p class="sub">'+L("You've learned every word in your selected levels and topics. Add more levels or topics to keep going — and keep reinforcing with reviews.",'Seçtiğin seviye ve konulardaki tüm kelimeleri öğrendin. Devam etmek için seviye ya da konu ekle; tekrarlarla pekiştirmeyi de sürdür.')+'</p><div class="btnrow"><button class="btn primary" onclick="go(\'prefs\')">'+L('Change levels & topics','Seviye ve konuları değiştir')+'</button></div>';
   }else{
     const learnTitle=LANG==='en'?('Learn '+t.ids.length+' new word'+(t.ids.length===1?'':'s')):(t.ids.length+' yeni kelimeyi öğren');
     h+=step(1,learnTitle,L('Meaning, spelling and example sentence','Anlam, yazılış ve örnek cümle'),t.practiced,true,t.practiced?L('Review','Tekrar bak'):L('Start','Başla'),'go(\'learn\')');
@@ -833,9 +1054,11 @@ function homeView(){
   {
     const manualAvail=availableSourceIds(p,'manual').length;
     const catAvail=availableSourceIds(p,'category').length;
-    if(manualAvail||catAvail){
+    const aiAvail=availableSourceIds(p,'ai').length;
+    if(manualAvail||catAvail||aiAvail){
       h+='<div style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--line)"><div class="sub" style="margin-bottom:8px">'+L('Which words do you want to study today?','Bugün hangi kelimelerden çalışmak istersin?')+'</div><div class="btnrow">';
       if(manualAvail)h+='<button class="btn" onclick="startFromSource(\'manual\')">📝 '+L('My manual words','Manuel eklediklerim')+' ('+manualAvail+')</button>';
+      if(aiAvail)h+='<button class="btn" onclick="startFromSource(\'ai\')">✨ '+L('Added with AI','Yapay zekâyla eklediklerim')+' ('+aiAvail+')</button>';
       if(catAvail)h+='<button class="btn" onclick="startFromSource(\'category\')">📂 '+L('My category words','Kategori kelimelerim')+' ('+catAvail+')</button>';
       h+='</div></div>';
     }
@@ -871,21 +1094,43 @@ function homeView(){
   }
   return h+'</div>';
 }
-function doReset(){const n=prof().name,bs=prof().batchSize;DB.profiles.me=np(n);prof().batchSize=bs;save();V={name:'home'};render();}
+function doReset(){const o=prof(),p=np(o.name);['batchSize','reviewCap','levels','topics','prefsSet'].forEach(k=>p[k]=o[k]);DB.profiles.me=p;save();V={name:'home'};render();}
 
 // ---------- Öğrenme kartları ----------
 function learnView(){
+  if(!prof().today||!prof().today.ids.length){V={name:'home'};return homeView();}
   const p=prof(),t=p.today,id=t.ids[V.i||0],w=WORDS[id],i=V.i||0,last=i===t.ids.length-1;
   let h='<div class="top"><button class="link" onclick="go(\'home\')">'+L('‹ Back','‹ Geri')+'</button><div class="ttl">'+L('New words','Yeni kelimeler')+'</div><span class="sub">'+(i+1)+' / '+t.ids.length+'</span></div>';
   h+='<div class="bar"><i style="width:'+Math.round((i+1)/t.ids.length*100)+'%"></i></div>';
   h+='<div class="card big"><div class="wordrow"><h2 class="word">'+esc(w[0])+'</h2><button class="icon" onclick="sp('+id+')" aria-label="'+L('Listen','Dinle')+'">🔊</button></div>';
   h+='<div class="pos">'+esc(w[1])+'</div><div class="spell">'+esc(w[0].split('').join(' '))+'</div>';
   h+='<div class="meaning">'+esc(w[2])+'</div>';
-  h+='<div class="ex"><div class="en">'+hl(w[3])+' <button class="icon" style="width:32px;height:32px;font-size:.85rem" onclick="spS('+id+')" aria-label="'+L('Listen to sentence','Cümleyi dinle')+'">🔊</button></div><div class="tr">'+esc(w[4])+'</div></div></div>';
-  h+='<div class="btnrow"><button class="btn" '+(i===0?'disabled':'')+' onclick="V.i='+(i-1)+';render()">'+L('‹ Previous','‹ Önceki')+'</button>';
+  h+='<div class="ex"><div class="en">'+hl(w[3])+' <button class="icon" style="width:32px;height:32px;font-size:.85rem" onclick="spS('+id+')" aria-label="'+L('Listen to sentence','Cümleyi dinle')+'">🔊</button></div><div class="tr">'+esc(w[4])+'</div></div>';
+  if(!t.introduced)h+='<div style="margin-top:16px;padding-top:12px;border-top:1px dashed var(--line);text-align:center"><button class="btn ghost" onclick="skipWord(\'word\')">✓ '+L('I already know this — skip','Bu kelimeyi biliyorum, atla')+'</button></div>';
+  h+='</div>';
+  if(V.skipMsg)h+='<div class="msg" style="text-align:center">'+esc(V.skipMsg)+'</div>';
+  h+='<div class="btnrow"><button class="btn" '+(i===0?'disabled':'')+' onclick="V.i='+(i-1)+';V.skipMsg=null;render()">'+L('‹ Previous','‹ Önceki')+'</button>';
   if(last)h+='<button class="btn primary" style="flex:1" onclick="finishLearn()">'+(t.practiced?L('Back to home','Ana sayfaya dön'):L('Go to practice →','Pratiğe geç →'))+'</button>';
-  else h+='<button class="btn primary" style="flex:1" onclick="V.i='+(i+1)+';render()">'+L('Next ›','Sonraki ›')+'</button>';
+  else h+='<button class="btn primary" style="flex:1" onclick="V.i='+(i+1)+';V.skipMsg=null;render()">'+L('Next ›','Sonraki ›')+'</button>';
   return h+'</div>';
+}
+// "Biliyorum, atla": kelime öğrenilmiş sayılır (puan vermez), birkaç gün sonra tekrarda kontrol edilir,
+// yerine sıradaki yeni kelime gelir.
+function skipWord(kind){
+  const p=prof(),ph=kind==='phrase',t=ph?p.phraseToday:p.today,i=V.i||0,id=t&&t.ids[i];
+  if(!t||t.introduced||id===undefined)return;
+  const arr=ph?PHRASES:WORDS,prog=ph?p.phrases:p.words;
+  prog[id]={box:3,due:addDays(INT[3]),ok:0,bad:0,known:1};
+  DB.points.awarded[(ph?'p|'+pKey(id):'w|'+wKey(id))]=1;
+  t.ids.splice(i,1);
+  const rep=ph?pickNextPhraseIds(p,1):pickNextIds(p,1);
+  if(rep.length)t.ids.push(rep[0]);
+  const lg=logOf(p);lg.skipped=(lg.skipped||0)+1;
+  save();
+  if(!t.ids.length){go('home');return;}
+  V.i=Math.min(i,t.ids.length-1);
+  V.skipMsg='"'+arr[id][0]+'" '+(rep.length?L('skipped — a new one was added to the end of the batch.','atlandı — yerine paketin sonuna yeni bir tane eklendi.'):L('skipped.','atlandı.'));
+  render();
 }
 function finishLearn(){
   introduce();
@@ -893,6 +1138,7 @@ function finishLearn(){
   if(!p.today.practiced)startPractice();else go('home');
 }
 function phraseLearnView(){
+  if(!prof().phraseToday||!prof().phraseToday.ids.length){V={name:'home'};return homeView();}
   const p=prof(),t=p.phraseToday,id=t.ids[V.i||0],w=PHRASES[id],i=V.i||0,last=i===t.ids.length-1;
   let h='<div class="top"><button class="link" onclick="go(\'home\')">'+L('‹ Back','‹ Geri')+'</button><div class="ttl">'+L('New set phrases','Yeni kalıp cümleler')+'</div><span class="sub">'+(i+1)+' / '+t.ids.length+'</span></div>';
   h+='<div class="bar"><i style="width:'+Math.round((i+1)/t.ids.length*100)+'%"></i></div>';
@@ -901,10 +1147,12 @@ function phraseLearnView(){
   h+='<div class="ex"><div class="en">'+hl(w[3])+' <button class="icon" style="width:32px;height:32px;font-size:.85rem" onclick="spSP('+id+')" aria-label="'+L('Listen to sentence','Cümleyi dinle')+'">🔊</button></div><div class="tr">'+esc(w[4])+'</div></div>';
   h+='<div class="ex"><div class="en">'+hl(w[5])+' <button class="icon" style="width:32px;height:32px;font-size:.85rem" onclick="speak(plain(PHRASES['+id+'][5]))" aria-label="'+L('Listen to sentence','Cümleyi dinle')+'">🔊</button></div><div class="tr">'+esc(w[6])+'</div></div>';
   if(w[7])h+='<div class="hint" style="color:var(--accent);margin-top:12px">💡 '+esc(w[7])+'</div>';
+  if(!t.introduced)h+='<div style="margin-top:16px;padding-top:12px;border-top:1px dashed var(--line);text-align:center"><button class="btn ghost" onclick="skipWord(\'phrase\')">✓ '+L('I already know this — skip','Bu kalıbı biliyorum, atla')+'</button></div>';
   h+='</div>';
-  h+='<div class="btnrow"><button class="btn" '+(i===0?'disabled':'')+' onclick="V.i='+(i-1)+';render()">'+L('‹ Previous','‹ Önceki')+'</button>';
+  if(V.skipMsg)h+='<div class="msg" style="text-align:center">'+esc(V.skipMsg)+'</div>';
+  h+='<div class="btnrow"><button class="btn" '+(i===0?'disabled':'')+' onclick="V.i='+(i-1)+';V.skipMsg=null;render()">'+L('‹ Previous','‹ Önceki')+'</button>';
   if(last)h+='<button class="btn primary" style="flex:1" onclick="finishPhraseLearn()">'+(t.practiced?L('Back to home','Ana sayfaya dön'):L('Go to practice →','Pratiğe geç →'))+'</button>';
-  else h+='<button class="btn primary" style="flex:1" onclick="V.i='+(i+1)+';render()">'+L('Next ›','Sonraki ›')+'</button>';
+  else h+='<button class="btn primary" style="flex:1" onclick="V.i='+(i+1)+';V.skipMsg=null;render()">'+L('Next ›','Sonraki ›')+'</button>';
   return h+'</div>';
 }
 function finishPhraseLearn(){
@@ -1079,7 +1327,7 @@ function wordsView(){
   let h='<div class="top"><button class="link" onclick="go(\'home\')">'+L('‹ Back','‹ Geri')+'</button><div class="ttl">'+L('My words','Kelimelerim')+'</div><span></span></div>';
   h+='<p class="sub">'+L('Dots show your level: 5 dots means you know the word very well. The spaced-repetition system schedules the next review based on your level.','Noktalar seviyeyi gösterir: 5 nokta, kelimeyi çok iyi bildiğin anlamına gelir. Aralıklı tekrar sistemi seviyeye göre bir sonraki tekrarı planlar.')+'</p>';
   if(!ids.length)return h+'<div class="card">'+L("You haven't learned any words yet. Start with today's words from the home screen.",'Henüz kelime öğrenmedin. Ana sayfadan bugünün kelimelerine başla.')+'</div>';
-  h+='<div class="card">'+ids.map(id=>{const w=WORDS[id],d=p.words[id];return '<div class="row"><div><b>'+esc(w[0])+'</b> <span class="pos">'+esc(w[1])+'</span><div class="sub">'+esc(w[2])+'</div></div><div class="lv">'+dots(d.box)+'<div class="sub">'+d.ok+' '+L('correct','doğru')+' · '+d.bad+' '+L('wrong','yanlış')+'</div></div></div>';}).join('')+'</div>';
+  h+='<div class="card">'+ids.map(id=>{const w=WORDS[id],d=p.words[id];return '<div class="row"><div><b>'+esc(w[0])+'</b> <span class="pos">'+esc(w[1])+'</span>'+(d.known?' <span class="sub">· '+L('already knew','biliyordum')+'</span>':'')+'<div class="sub">'+esc(w[2])+'</div></div><div class="lv">'+dots(d.box)+'<div class="sub">'+d.ok+' '+L('correct','doğru')+' · '+d.bad+' '+L('wrong','yanlış')+'</div></div></div>';}).join('')+'</div>';
   return h;
 }
 function phrasesView(){
