@@ -5,7 +5,10 @@
 // ---------- Yardımcılar ----------
 const INT=[0,1,3,7,14,30], TYPES=['mc','mcr','spell','dict','fill','fill'];
 const TTS_OK=(()=>{try{return 'speechSynthesis' in window&&typeof SpeechSynthesisUtterance!=='undefined';}catch(e){return false;}})();
-const ty=t=>(t==='dict'&&!TTS_OK)?'spell':t;
+// LISTEN: bu çalışmada dinleme (sesli) soruları olsun mu? Oturum başında kullanıcıya sorulur.
+// Hayır denirse ya da tarayıcı sesli okumayı desteklemiyorsa "dinle ve yaz" yerine "yaz" sorusu gelir.
+let LISTEN=true;
+const ty=t=>(t==='dict'&&(!TTS_OK||!LISTEN))?'spell':t;
 const CACHE='kelime-atolyesi-v2-';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -31,7 +34,7 @@ const LEGACY_PHRASES=["as soon as possible","on the other hand","in other words"
 let storageOk=true;
 let LANG=(()=>{try{return localStorage.getItem('ka-lang')==='en'?'en':'tr';}catch(e){return 'tr';}})();
 function L(en,tr){return LANG==='en'?en:tr;}
-function np(n){return{name:n||'Ben',batchSize:10,reviewCap:40,levels:null,topics:null,prefsSet:false,eapToday:null,today:null,words:{},log:{},phraseToday:null,phrases:{},orphW:{},orphP:{}};}
+function np(n){return{name:n||'Ben',batchSize:10,reviewCap:40,levels:null,topics:null,prefsSet:false,eapToday:null,listenMode:'ask',today:null,words:{},log:{},phraseToday:null,phrases:{},orphW:{},orphP:{}};}
 function freshDB(name){return{profiles:{me:np(name)},custom:[],customPhrases:[],customOrder:[],lang:LANG,points:{total:0,weekly:{},awarded:{}}};}
 let DB=freshDB(), P='me', V={name:'boot'}, S=null;
 let WORDS=BASE_WORDS.slice(), PHRASES=BASE_PHRASES.slice(), BW_MAP={}, BP_MAP={};
@@ -48,7 +51,7 @@ function ser(){
   const mapOut=(obj,keyFn,orph)=>{const r=Object.assign({},orph||{});for(const i in obj)r[keyFn(+i)]=obj[i];return r;};
   const dayOut=(d,keyFn)=>d?Object.assign({},d,{ids:d.ids.map(keyFn)}):null;
   o.v=2;
-  o.profile={name:p.name,batchSize:p.batchSize,reviewCap:p.reviewCap,levels:p.levels,topics:p.topics,prefsSet:p.prefsSet,log:p.log,words:mapOut(p.words,wKey,p.orphW),phrases:mapOut(p.phrases,pKey,p.orphP),today:dayOut(p.today,wKey),eapToday:dayOut(p.eapToday,wKey),phraseToday:dayOut(p.phraseToday,pKey)};
+  o.profile={name:p.name,batchSize:p.batchSize,reviewCap:p.reviewCap,levels:p.levels,topics:p.topics,prefsSet:p.prefsSet,listenMode:p.listenMode,log:p.log,words:mapOut(p.words,wKey,p.orphW),phrases:mapOut(p.phrases,pKey,p.orphP),today:dayOut(p.today,wKey),eapToday:dayOut(p.eapToday,wKey),phraseToday:dayOut(p.phraseToday,pKey)};
   o.custom=DB.custom;o.customPhrases=DB.customPhrases;o.customOrder=DB.customOrder;o.lang=DB.lang;o.points=DB.points;
   return o;
 }
@@ -67,6 +70,7 @@ function deser(d){
   p.batchSize=Math.min(50,Math.max(1,parseInt(s.batchSize)||10));
   const strArr=a=>Array.isArray(a)?a.filter(x=>typeof x==='string').slice(0,50):null;
   p.levels=strArr(s.levels);p.topics=strArr(s.topics);p.prefsSet=!!s.prefsSet;
+  p.listenMode=['ask','on','off'].includes(s.listenMode)?s.listenMode:'ask';
   p.reviewCap=s.reviewCap===0?0:Math.min(500,Math.max(5,parseInt(s.reviewCap)||40));
   p.log=(s.log&&typeof s.log==='object')?s.log:{};
   const mapIn=(obj,idxFn,dst,orph)=>{if(!obj||typeof obj!=='object')return;for(const k in obj){const w=okWd(obj[k]);if(!w)continue;const i=idxFn(k);if(i<0)orph[k]=w;else if(!dst[i]||dst[i].box<w.box)dst[i]=w;}};
@@ -660,14 +664,44 @@ function eapView(){
   }else{
     const title=LANG==='en'?('Learn '+t.ids.length+' new word'+(t.ids.length===1?'':'s')):(t.ids.length+' yeni kelimeyi öğren');
     h+=step(1,title,L('Meaning, spelling and example sentence','Anlam, yazılış ve örnek cümle'),t.practiced,true,t.practiced?L('Review','Tekrar bak'):L('Start','Başla'),'go(\'learn\')');
-    h+=step(2,L('Practice','Pratik yap'),L('Meaning, spelling and sentence use','Anlam, yazım ve cümle içinde kullanım')+' ('+(t.ids.length*3)+' '+L('questions','soru')+')',t.practiced,t.introduced,t.practiced?L('Done','Tamamlandı'):L('Start','Başla'),'startPractice()');
+    h+=step(2,L('Practice','Pratik yap'),L('Meaning, spelling and sentence use','Anlam, yazım ve cümle içinde kullanım')+' ('+(t.ids.length*3)+' '+L('questions','soru')+')',t.practiced,t.introduced,t.practiced?L('Done','Tamamlandı'):L('Start','Başla'),'askListen(\'practice\')');
     if(t.practiced&&hasMoreWords(p))h+='<div class="step done"><div class="sn">✓</div><div class="sb"><b>'+L('Move to '+(p.batchSize||10)+' new words','Yeni '+(p.batchSize||10)+' kelimeye geç')+'</b><div class="sub">'+L('Continue right away, no waiting','Beklemeden hemen devam et')+'</div></div><button class="btn primary" onclick="nextBatch()">'+L('Continue','Devam et')+'</button></div>';
   }
-  h+=step(t&&t.ids.length?3:1,L('Review','Tekrar'),L('EAP words due: ','Zamanı gelen EAP kelimeleri: ')+due+(left===0&&due>0?L(' · daily limit reached, the rest tomorrow',' · günlük sınıra ulaştın, kalanlar yarın'):(p.reviewCap&&due>left?L(' · '+left+' left today',' · bugün '+left+' hakkın kaldı'):'')),false,due>0&&left>0,L('Review now','Tekrar et'),'startReview()');
-  h+=step(t&&t.ids.length?4:2,L('General practice','Genel antrenman'),L('Mixed practice with the '+st.learned+' EAP words you know','Öğrendiğin '+st.learned+' EAP kelimesiyle karışık çalışma'),false,st.learned>0,L('Start','Başla'),'startGeneral()');
+  h+=step(t&&t.ids.length?3:1,L('Review','Tekrar'),L('EAP words due: ','Zamanı gelen EAP kelimeleri: ')+due+(left===0&&due>0?L(' · daily limit reached, the rest tomorrow',' · günlük sınıra ulaştın, kalanlar yarın'):(p.reviewCap&&due>left?L(' · '+left+' left today',' · bugün '+left+' hakkın kaldı'):'')),false,due>0&&left>0,L('Review now','Tekrar et'),'askListen(\'review\')');
+  h+=step(t&&t.ids.length?4:2,L('General practice','Genel antrenman'),L('Mixed practice with the '+st.learned+' EAP words you know','Öğrendiğin '+st.learned+' EAP kelimesiyle karışık çalışma'),false,st.learned>0,L('Start','Başla'),'askListen(\'general\')');
   h+='</div>';
   h+='<div class="btnrow"><button class="btn block" onclick="go(\'words\',{deck:\'eap\'})">📘 '+L('My EAP words','EAP kelimelerim')+' ('+st.learned+')</button></div>';
   h+='<p class="sub" style="margin-top:14px">'+L('Words you learn here also count in the weekly league (1 point each). Batch size and the daily review limit are shared with Settings on the home page.','Burada öğrendiğin kelimeler de haftalık ligde sayılır (her biri 1 puan). Paket büyüklüğü ve günlük tekrar sınırı ana sayfadaki Ayarlar ile ortaktır.')+'</p>';
+  return h;
+}
+
+// ---------- Dinleme sorusu: çalışmanın başında ----------
+// Kelime çalışması (pratik, tekrar, genel antrenman) başlamadan önce kullanıcıya
+// dinleme soruları için uygun ortamda olup olmadığı sorulur.
+const STARTERS={practice:()=>startPractice(),review:()=>startReview(),general:()=>startGeneral()};
+function askListen(kind){
+  const p=prof(),f=STARTERS[kind];
+  if(!f)return;
+  if(!TTS_OK){LISTEN=false;f();return;}
+  if(p.listenMode==='on'){LISTEN=true;f();return;}
+  if(p.listenMode==='off'){LISTEN=false;f();return;}
+  go('listen',{next:kind});
+}
+function chooseListen(v){
+  const f=STARTERS[V.next];
+  LISTEN=!!v;
+  if(f)f();
+  if(V.name==='listen')goHome(); // başlatılacak soru yoksa geri dön
+}
+function listenView(){
+  let h='<div class="top"><button class="link" onclick="goHome()">'+L('‹ Back','‹ Geri')+'</button><div class="ttl">'+(DECK==='eap'?'📘 EAP':'')+'</div><span></span></div>';
+  h+='<div class="card big" style="text-align:center;margin-top:24px"><div style="font-size:3rem;line-height:1">🎧</div>';
+  h+='<h2 style="margin-top:12px">'+L('Can you listen right now?','Dinleme için uygun bir ortamda mısın?')+'</h2>';
+  h+='<p class="sub" style="margin:10px auto 0;max-width:460px">'+L('In this session some words will be read aloud and you\'ll write what you hear. Choose "Yes" if you have headphones or you are somewhere quiet.','Bu çalışmada bazı kelimeler sesli okunacak ve duyduğunu yazman istenecek. Kulaklığın varsa ya da sessiz bir yerdeysen "Evet"i seç.')+'</p>';
+  h+='<div class="btnrow" style="justify-content:center;margin-top:18px"><button class="btn primary" onclick="chooseListen(true)">🎧 '+L('Yes, I can listen','Evet, dinleyebilirim')+'</button><button class="btn" onclick="chooseListen(false)">🔇 '+L('No, study silently','Hayır, sessiz çalışayım')+'</button></div>';
+  h+='<div style="margin-top:14px"><button class="link" onclick="speak(\'Hello! Can you hear me?\')">🔊 '+L('Test the sound','Sesi dene')+'</button></div>';
+  h+='<p class="sub" style="margin-top:10px">'+L('If you choose "No", writing questions replace the listening ones.','"Hayır" dersen dinleme soruları yerine yazma soruları gelir.')+'</p></div>';
+  h+='<p class="sub" style="text-align:center">'+L('Don\'t want this question every time? Change it under Settings → Listening questions.','Bu soruyu her seferinde görmek istemezsen Ayarlar → Dinleme soruları kısmından değiştirebilirsin.')+'</p>';
   return h;
 }
 // ---------- Mantık ----------
@@ -797,6 +831,7 @@ function startFromSource(source){
   V.wordSourceOpen=false;
   go('home');
 }
+function setListenMode(m){prof().listenMode=m;save();render();}
 function setReviewCap(n){prof().reviewCap=n;save();render();}
 function setBatchSize(n){
   n=Math.min(50,Math.max(1,parseInt(n)||1));
@@ -901,6 +936,7 @@ function render(){
   else if(V.name==='eap'){DECK='eap';h+=eapView();}
   else if(V.name==='league')h+=leagueView();
   else if(V.name==='prefs')h+=prefsView(false);
+  else if(V.name==='listen')h+=listenView();
   else if(V.name==='friend')h+=friendView();
   else if(V.name==='learn')h+=learnView();
   else if(V.name==='plearn')h+=phraseLearnView();
@@ -1073,6 +1109,9 @@ function settingsCard(p){
   if(V.editBatch){
     h+='<div style="margin-top:10px;display:flex;gap:8px"><input type="text" inputmode="numeric" id="bsz" placeholder="'+L('Enter a number (1-50)','Sayı gir (1-50)')+'" value="'+(presets.includes(cur)?'':cur)+'"><button class="btn primary" onclick="setBatchSize($(\'#bsz\').value)">'+L('Save','Kaydet')+'</button></div>';
   }
+  const lm=p.listenMode||'ask';
+  h+='<div class="sub" style="margin-top:16px">🎧 '+L('Listening (audio) questions','Dinleme (sesli) soruları')+(TTS_OK?'':' — '+L('this browser cannot read words aloud, so they are off.','bu tarayıcı sesli okumayı desteklemediği için kapalı.'))+'</div>';
+  h+='<div class="btnrow">'+[['ask',L('Ask at the start','Başta sor')],['on',L('Always on','Her zaman açık')],['off',L('Always off','Her zaman kapalı')]].map(x=>'<button class="btn '+(lm===x[0]?'primary':'')+'" onclick="setListenMode(\''+x[0]+'\')">'+x[1]+'</button>').join('')+'</div>';
   const rc=p.reviewCap;
   h+='<div class="sub" style="margin-top:16px">'+L('Daily review limit (words + phrases). Reviews over the limit wait until tomorrow, so they never pile up into one huge session.','Günlük tekrar sınırı (kelime + kalıp). Sınırı aşan tekrarlar ertesi güne kalır; böylece hiçbir gün dev bir tekrar yığını oluşmaz.')+'</div>';
   h+='<div class="btnrow">'+[20,40,60,0].map(n=>'<button class="btn '+(rc===n?'primary':'')+'" onclick="setReviewCap('+n+')">'+(n?n:L('No limit','Sınırsız'))+'</button>').join('')+'</div>';
@@ -1102,7 +1141,7 @@ function homeView(){
   }else{
     const learnTitle=LANG==='en'?('Learn '+t.ids.length+' new word'+(t.ids.length===1?'':'s')):(t.ids.length+' yeni kelimeyi öğren');
     h+=step(1,learnTitle,L('Meaning, spelling and example sentence','Anlam, yazılış ve örnek cümle'),t.practiced,true,t.practiced?L('Review','Tekrar bak'):L('Start','Başla'),'go(\'learn\')');
-    h+=step(2,L('Practice','Pratik yap'),L('Meaning, spelling and sentence use','Anlam, yazım ve cümle içinde kullanım')+' ('+(t.ids.length*3)+' '+L('questions','soru')+')',t.practiced,t.introduced,t.practiced?L('Done','Tamamlandı'):L('Start','Başla'),'startPractice()');
+    h+=step(2,L('Practice','Pratik yap'),L('Meaning, spelling and sentence use','Anlam, yazım ve cümle içinde kullanım')+' ('+(t.ids.length*3)+' '+L('questions','soru')+')',t.practiced,t.introduced,t.practiced?L('Done','Tamamlandı'):L('Start','Başla'),'askListen(\'practice\')');
     if(t.practiced&&hasMoreWords(p)){
       h+='<div class="step done"><div class="sn">✓</div><div class="sb"><b>'+L('Move to '+(p.batchSize||10)+' new words','Yeni '+(p.batchSize||10)+' kelimeye geç')+'</b><div class="sub">'+L('Continue right away, no waiting','Beklemeden hemen devam et')+'</div></div><button class="btn primary" onclick="nextBatch()">'+L('Continue','Devam et')+'</button></div>';
     }
@@ -1120,8 +1159,8 @@ function homeView(){
     }
   }
   const left=reviewLeft(p);
-  h+=step(t.ids.length?3:1,L('Review','Tekrar'),L('Words due: ','Zamanı gelen kelimeler: ')+st.due+(left===0&&st.due>0?L(' · daily limit reached, the rest tomorrow',' · günlük sınıra ulaştın, kalanlar yarın'):(p.reviewCap&&st.due>left?L(' · '+left+' left today',' · bugün '+left+' hakkın kaldı'):'')),false,st.due>0&&left>0,L('Review now','Tekrar et'),'startReview()');
-  h+=step(t.ids.length?4:2,L('General practice','Genel antrenman'),L('Mixed practice with the '+st.learned+' words you\'ve learned so far','Şu ana kadar öğrendiğin '+st.learned+' kelimeyle karışık çalışma'),false,st.learned>0,L('Start','Başla'),'startGeneral()');
+  h+=step(t.ids.length?3:1,L('Review','Tekrar'),L('Words due: ','Zamanı gelen kelimeler: ')+st.due+(left===0&&st.due>0?L(' · daily limit reached, the rest tomorrow',' · günlük sınıra ulaştın, kalanlar yarın'):(p.reviewCap&&st.due>left?L(' · '+left+' left today',' · bugün '+left+' hakkın kaldı'):'')),false,st.due>0&&left>0,L('Review now','Tekrar et'),'askListen(\'review\')');
+  h+=step(t.ids.length?4:2,L('General practice','Genel antrenman'),L('Mixed practice with the '+st.learned+' words you\'ve learned so far','Şu ana kadar öğrendiğin '+st.learned+' kelimeyle karışık çalışma'),false,st.learned>0,L('Start','Başla'),'askListen(\'general\')');
   h+='</div>';
   h+='<div class="card"><h3>'+L('Set phrases','Kalıp cümleler')+'</h3><div class="sub" style="margin-bottom:8px">'+L('Learn ready-made set phrases like "as soon as possible" or "on the other hand", together with how they\'re used in a sentence.','"as soon as possible", "on the other hand" gibi hazır kalıp ifadeleri, cümle içinde nasıl kullanıldığıyla birlikte öğren.')+'</div>';
   if(!pt.ids.length){
@@ -1150,7 +1189,7 @@ function homeView(){
   }
   return h+'</div>';
 }
-function doReset(){const o=prof(),p=np(o.name);['batchSize','reviewCap','levels','topics','prefsSet'].forEach(k=>p[k]=o[k]);DB.profiles.me=p;save();V={name:'home'};render();}
+function doReset(){const o=prof(),p=np(o.name);['batchSize','reviewCap','levels','topics','prefsSet','listenMode'].forEach(k=>p[k]=o[k]);DB.profiles.me=p;save();V={name:'home'};render();}
 
 // ---------- Öğrenme kartları ----------
 function learnView(){
@@ -1191,7 +1230,7 @@ function skipWord(kind){
 function finishLearn(){
   introduce();
   const p=prof();
-  if(!TD(p).practiced)startPractice();else goHome();
+  if(!TD(p).practiced)askListen('practice');else goHome();
 }
 function phraseLearnView(){
   if(!prof().phraseToday||!prof().phraseToday.ids.length){V={name:'home'};return homeView();}
@@ -1374,7 +1413,7 @@ function endView(){
     h+='<div class="card"><h3>'+L('Words to review','Tekrar etmen gerekenler')+'</h3>'+[...S.missed].map(id=>'<div class="row"><div><b>'+esc(arr[id][0])+'</b><div class="sub">'+esc(arr[id][2])+'</div></div></div>').join('')+'</div>';
   }else h+='<div class="card">'+L("You made no mistakes, great session.",'Hiç hata yapmadın, harika bir oturum.')+'</div>';
   h+='<div class="btnrow">';
-  if(due>0)h+='<button class="btn primary" style="flex:1" onclick="'+(S.kind==='phrase'?'startPhraseReview':'startReview')+'()">'+L('Go to review','Tekrara geç')+' ('+due+')</button>';
+  if(due>0)h+='<button class="btn primary" style="flex:1" onclick="'+(S.kind==='phrase'?'startPhraseReview()':'askListen(\'review\')')+'">'+L('Go to review','Tekrara geç')+' ('+due+')</button>';
   h+='<button class="btn" style="flex:1" onclick="goHome()">'+(DECK==='eap'?'📘 EAP':L('Home','Ana sayfa'))+'</button></div>';
   return h;
 }
