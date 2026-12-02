@@ -31,7 +31,7 @@ const LEGACY_PHRASES=["as soon as possible","on the other hand","in other words"
 let storageOk=true;
 let LANG=(()=>{try{return localStorage.getItem('ka-lang')==='en'?'en':'tr';}catch(e){return 'tr';}})();
 function L(en,tr){return LANG==='en'?en:tr;}
-function np(n){return{name:n||'Ben',batchSize:10,reviewCap:40,levels:null,topics:null,prefsSet:false,today:null,words:{},log:{},phraseToday:null,phrases:{},orphW:{},orphP:{}};}
+function np(n){return{name:n||'Ben',batchSize:10,reviewCap:40,levels:null,topics:null,prefsSet:false,eapToday:null,today:null,words:{},log:{},phraseToday:null,phrases:{},orphW:{},orphP:{}};}
 function freshDB(name){return{profiles:{me:np(name)},custom:[],customPhrases:[],customOrder:[],lang:LANG,points:{total:0,weekly:{},awarded:{}}};}
 let DB=freshDB(), P='me', V={name:'boot'}, S=null;
 let WORDS=BASE_WORDS.slice(), PHRASES=BASE_PHRASES.slice(), BW_MAP={}, BP_MAP={};
@@ -48,7 +48,7 @@ function ser(){
   const mapOut=(obj,keyFn,orph)=>{const r=Object.assign({},orph||{});for(const i in obj)r[keyFn(+i)]=obj[i];return r;};
   const dayOut=(d,keyFn)=>d?Object.assign({},d,{ids:d.ids.map(keyFn)}):null;
   o.v=2;
-  o.profile={name:p.name,batchSize:p.batchSize,reviewCap:p.reviewCap,levels:p.levels,topics:p.topics,prefsSet:p.prefsSet,log:p.log,words:mapOut(p.words,wKey,p.orphW),phrases:mapOut(p.phrases,pKey,p.orphP),today:dayOut(p.today,wKey),phraseToday:dayOut(p.phraseToday,pKey)};
+  o.profile={name:p.name,batchSize:p.batchSize,reviewCap:p.reviewCap,levels:p.levels,topics:p.topics,prefsSet:p.prefsSet,log:p.log,words:mapOut(p.words,wKey,p.orphW),phrases:mapOut(p.phrases,pKey,p.orphP),today:dayOut(p.today,wKey),eapToday:dayOut(p.eapToday,wKey),phraseToday:dayOut(p.phraseToday,pKey)};
   o.custom=DB.custom;o.customPhrases=DB.customPhrases;o.customOrder=DB.customOrder;o.lang=DB.lang;o.points=DB.points;
   return o;
 }
@@ -72,7 +72,7 @@ function deser(d){
   const mapIn=(obj,idxFn,dst,orph)=>{if(!obj||typeof obj!=='object')return;for(const k in obj){const w=okWd(obj[k]);if(!w)continue;const i=idxFn(k);if(i<0)orph[k]=w;else if(!dst[i]||dst[i].box<w.box)dst[i]=w;}};
   mapIn(s.words,wIdx,p.words,p.orphW);mapIn(s.phrases,pIdx,p.phrases,p.orphP);
   const dayIn=(x,idxFn)=>{if(!x||typeof x!=='object'||!Array.isArray(x.ids))return null;const ids=x.ids.map(idxFn).filter(i=>i>=0);if(!ids.length&&!x.introduced)return null;return{date:String(x.date||todayStr()),ids,introduced:!!x.introduced,practiced:!!x.practiced};};
-  p.today=dayIn(s.today,wIdx);p.phraseToday=dayIn(s.phraseToday,pIdx);
+  p.today=dayIn(s.today,wIdx);p.eapToday=dayIn(s.eapToday,wIdx);p.phraseToday=dayIn(s.phraseToday,pIdx);
   db.profiles.me=p;
   return db;
 }
@@ -95,8 +95,20 @@ const tpName=id=>{const x=TOPIC_LIST.find(t=>t.id===id);return x?(LANG==='en'?(x
 function wordLevel(i){return i<BASE_WORDS.length?String(BASE_WORDS[i][5]||''):'';}
 function wordTopics(i){return i<BASE_WORDS.length?String(BASE_WORDS[i][6]||'').split('|').map(s=>s.trim()).filter(Boolean):[];}
 // Kendi eklediğin kelimeler her zaman dahil; etiketi olmayan kelimeler de filtreye takılmaz.
+// ---------- Bölümler: genel kelimeler ve EAP Exam Vocab ----------
+// DECK hangi bölümde çalışıldığını gösterir. İki bölümün günlük paketi ve tekrarları ayrıdır;
+// iki bölümde de bulunan bir kelimenin ilerlemesi ortaktır.
+let DECK='gen';
+function isEap(i){return i<BASE_WORDS.length&&wordTopics(i).includes('eap');}
+function eapOnly(i){if(i>=BASE_WORDS.length)return false;const t=wordTopics(i);return t.length===1&&t[0]==='eap';}
+function deckOk(i){return DECK==='eap'?isEap(i):!eapOnly(i);}
+function TD(p){return DECK==='eap'?p.eapToday:p.today;}
+function setTD(p,v){if(DECK==='eap')p.eapToday=v;else p.today=v;}
+function eapIds(){const r=[];for(let i=0;i<BASE_WORDS.length;i++)if(isEap(i))r.push(i);return r;}
+function deckHome(){return DECK==='eap'?'eap':'home';}
 function matchesSel(levels,topics,i){
   if(i>=BASE_WORDS.length)return true;
+  if(eapOnly(i))return false;
   const lv=wordLevel(i);
   if(levels&&levels.length&&lv&&!levels.includes(lv))return false;
   const tp=wordTopics(i);
@@ -104,6 +116,7 @@ function matchesSel(levels,topics,i){
   return true;
 }
 function matchesPrefs(p,i){return matchesSel(p.levels,p.topics,i);}
+function deckPick(p,i){return DECK==='eap'?isEap(i):matchesPrefs(p,i);}
 function poolIds(p){const r=[];for(let i=0;i<WORDS.length;i++)if(matchesPrefs(p,i))r.push(i);return r;}
 function prefsSummary(p){
   const l=(p.levels&&p.levels.length&&p.levels.length<LEVEL_LIST.length)?p.levels.join(', '):L('all levels','tüm seviyeler');
@@ -469,7 +482,7 @@ function savePrefs(){
   const p=prof();
   p.levels=V.selL.slice();p.topics=V.selT.slice();p.prefsSet=true;
   // Henüz başlanmamış bugünkü paketi yeni seçime göre yeniden oluştur.
-  if(p.today&&!p.today.introduced)p.today=null;
+  if(p.today&&!p.today.introduced)p.today=null; // genel bölüm
   V.selL=null;V.selT=null;
   save();go('home');
 }
@@ -617,6 +630,46 @@ function aiCard(){
   if(V.aiError)h+='<div class="hint">'+esc(V.aiError)+'</div>';
   return h+'</div>';
 }
+
+// ---------- 📘 EAP Exam Vocab (ayrı sayfa) ----------
+function eapStats(p){
+  const ids=eapIds(),learned=ids.filter(i=>p.words[i]);
+  return{total:ids.length,learned:learned.length,mastered:learned.filter(i=>p.words[i].box>=4).length};
+}
+function eapCard(p){
+  const st=eapStats(p),pct=st.total?Math.round(st.learned/st.total*100):0;
+  let h='<div class="card" style="border-color:var(--accent);cursor:pointer" onclick="go(\'eap\')"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><h3>📘 EAP Exam Vocab</h3><div class="sub">'+L('Exam vocabulary — ','Sınav kelimeleri — ')+'<b>'+st.learned+' / '+st.total+'</b> '+L('learned','öğrenildi')+'</div></div><button class="btn primary" onclick="event.stopPropagation();go(\'eap\')">'+L('Open','Aç')+' →</button></div>';
+  return h+'<div class="bar"><i style="width:'+pct+'%"></i></div></div>';
+}
+function eapView(){
+  const p=prof();
+  if(ensureToday(p))save();
+  const st=eapStats(p),t=p.eapToday,due=dueIds(p).length,pct=st.total?Math.round(st.learned/st.total*100):0;
+  const left=reviewLeft(p);
+  let h='<div class="top"><button class="link" onclick="go(\'home\')">'+L('‹ Home','‹ Ana sayfa')+'</button><span class="sub">'+L('Easy → hard','Kolaydan zora')+'</span></div>';
+  h+='<h1>📘 EAP Exam Vocab</h1><p class="sub">'+L('Academic exam vocabulary. This section has its own daily batch and reviews, separate from your general words.','Akademik sınav kelimeleri. Bu bölümün günlük paketi ve tekrarları genel kelimelerinden ayrıdır.')+'</p>';
+  if(V.msg)h+='<div class="msg">'+esc(V.msg)+'</div>';
+  h+='<div class="grid2" style="margin-top:12px"><div class="stat"><div class="num">'+st.learned+'<span class="sub"> / '+st.total+'</span></div><div class="lbl">'+L('Words learned','Öğrenilen kelime')+'</div></div><div class="stat"><div class="num">'+st.mastered+'</div><div class="lbl">'+L('Words mastered','Ustalaşılan kelime')+'</div></div></div>';
+  h+='<div class="bar"><i style="width:'+pct+'%"></i></div><div class="sub">'+L('EAP progress','EAP ilerlemesi')+' %'+pct+'</div>';
+  // Seviyelere göre ilerleme
+  const byLv={};eapIds().forEach(i=>{const lv=wordLevel(i)||'—';(byLv[lv]=byLv[lv]||{n:0,l:0}).n++;if(p.words[i])byLv[lv].l++;});
+  h+='<div class="card"><h3>'+L('Progress by level','Seviyelere göre ilerleme')+'</h3>'+Object.keys(byLv).sort().map(lv=>{const x=byLv[lv],q=Math.round(x.l/x.n*100);return '<div style="display:flex;align-items:center;gap:10px;margin-top:8px"><b style="width:34px">'+esc(lv)+'</b><div class="bar" style="flex:1;margin:0"><i style="width:'+q+'%"></i></div><span class="sub" style="width:70px;text-align:right">'+x.l+' / '+x.n+'</span></div>';}).join('')+'</div>';
+  h+='<div class="card"><h3>'+L('Study plan','Çalışma planı')+'</h3>';
+  if(!t||!t.ids.length){
+    h+='<p class="sub">'+L("You've learned every EAP word. Keep them fresh with reviews and practice.",'Tüm EAP kelimelerini öğrendin. Tekrar ve antrenmanla taze tut.')+'</p>';
+  }else{
+    const title=LANG==='en'?('Learn '+t.ids.length+' new word'+(t.ids.length===1?'':'s')):(t.ids.length+' yeni kelimeyi öğren');
+    h+=step(1,title,L('Meaning, spelling and example sentence','Anlam, yazılış ve örnek cümle'),t.practiced,true,t.practiced?L('Review','Tekrar bak'):L('Start','Başla'),'go(\'learn\')');
+    h+=step(2,L('Practice','Pratik yap'),L('Meaning, spelling and sentence use','Anlam, yazım ve cümle içinde kullanım')+' ('+(t.ids.length*3)+' '+L('questions','soru')+')',t.practiced,t.introduced,t.practiced?L('Done','Tamamlandı'):L('Start','Başla'),'startPractice()');
+    if(t.practiced&&hasMoreWords(p))h+='<div class="step done"><div class="sn">✓</div><div class="sb"><b>'+L('Move to '+(p.batchSize||10)+' new words','Yeni '+(p.batchSize||10)+' kelimeye geç')+'</b><div class="sub">'+L('Continue right away, no waiting','Beklemeden hemen devam et')+'</div></div><button class="btn primary" onclick="nextBatch()">'+L('Continue','Devam et')+'</button></div>';
+  }
+  h+=step(t&&t.ids.length?3:1,L('Review','Tekrar'),L('EAP words due: ','Zamanı gelen EAP kelimeleri: ')+due+(left===0&&due>0?L(' · daily limit reached, the rest tomorrow',' · günlük sınıra ulaştın, kalanlar yarın'):(p.reviewCap&&due>left?L(' · '+left+' left today',' · bugün '+left+' hakkın kaldı'):'')),false,due>0&&left>0,L('Review now','Tekrar et'),'startReview()');
+  h+=step(t&&t.ids.length?4:2,L('General practice','Genel antrenman'),L('Mixed practice with the '+st.learned+' EAP words you know','Öğrendiğin '+st.learned+' EAP kelimesiyle karışık çalışma'),false,st.learned>0,L('Start','Başla'),'startGeneral()');
+  h+='</div>';
+  h+='<div class="btnrow"><button class="btn block" onclick="go(\'words\',{deck:\'eap\'})">📘 '+L('My EAP words','EAP kelimelerim')+' ('+st.learned+')</button></div>';
+  h+='<p class="sub" style="margin-top:14px">'+L('Words you learn here also count in the weekly league (1 point each). Batch size and the daily review limit are shared with Settings on the home page.','Burada öğrendiğin kelimeler de haftalık ligde sayılır (her biri 1 puan). Paket büyüklüğü ve günlük tekrar sınırı ana sayfadaki Ayarlar ile ortaktır.')+'</p>';
+  return h;
+}
 // ---------- Mantık ----------
 function learningOrder(){
   const custom=DB.custom||[];
@@ -696,11 +749,12 @@ function cwDragEnd(){
 }
 function pickNextIds(p,n){
   const learned=new Set(Object.keys(p.words).map(Number));
-  const pending=new Set((p.today&&!p.today.introduced)?p.today.ids:[]);
+  // Diğer bölümün henüz başlanmamış paketindeki kelimeler de tekrar seçilmesin.
+  const pending=new Set([].concat(...[p.today,p.eapToday].filter(x=>x&&!x.introduced).map(x=>x.ids)));
   const picked=[];
   for(const id of learningOrder()){
     if(picked.length>=n)break;
-    if(learned.has(id)||pending.has(id)||!matchesPrefs(p,id))continue;
+    if(learned.has(id)||pending.has(id)||!deckPick(p,id))continue;
     picked.push(id);
   }
   return picked;
@@ -708,11 +762,11 @@ function pickNextIds(p,n){
 function hasMoreWords(p){return pickNextIds(p,1).length>0;}
 function ensureToday(p){
   const t=todayStr();
-  if(p.today&&p.today.date===t)return false;
-  if(p.today&&!p.today.introduced&&p.today.ids.length){p.today.date=t;p.today.practiced=false;return true;}
+  if(TD(p)&&TD(p).date===t)return false;
+  if(TD(p)&&!TD(p).introduced&&TD(p).ids.length){TD(p).date=t;TD(p).practiced=false;return true;}
   const n=p.batchSize||10;
   const ids=pickNextIds(p,n);
-  p.today={date:t,ids,introduced:false,practiced:false};
+  setTD(p,{date:t,ids,introduced:false,practiced:false});
   return true;
 }
 function nextBatch(){
@@ -720,9 +774,9 @@ function nextBatch(){
   const n=p.batchSize||10;
   const ids=pickNextIds(p,n);
   if(!ids.length)return;
-  p.today={date:todayStr(),ids,introduced:false,practiced:false};
+  setTD(p,{date:todayStr(),ids,introduced:false,practiced:false});
   save();
-  go('home');
+  goHome();
 }
 function sourceIds(source){
   const custom=DB.custom||[];
@@ -730,7 +784,7 @@ function sourceIds(source){
 }
 function availableSourceIds(p,source){
   const learned=new Set(Object.keys(p.words).map(Number));
-  const pending=new Set((p.today&&!p.today.introduced)?p.today.ids:[]);
+  const pending=new Set((TD(p)&&!TD(p).introduced)?TD(p).ids:[]);
   return sourceIds(source).filter(id=>!learned.has(id)&&!pending.has(id));
 }
 function startFromSource(source){
@@ -738,7 +792,7 @@ function startFromSource(source){
   const avail=availableSourceIds(p,source);
   if(!avail.length)return;
   const ids=avail.slice(0,n);
-  p.today={date:todayStr(),ids,introduced:false,practiced:false};
+  setTD(p,{date:todayStr(),ids,introduced:false,practiced:false});
   save();
   V.wordSourceOpen=false;
   go('home');
@@ -789,8 +843,8 @@ function introducePhrase(){
 }
 function dueIds(p){
   const t=todayStr();
-  const lock=(p.today&&p.today.date===t&&!p.today.practiced)?p.today.ids.map(String):[];
-  return Object.keys(p.words).filter(i=>p.words[i].due<=t&&!lock.includes(i)).map(Number);
+  const lock=(TD(p)&&TD(p).date===t&&!TD(p).practiced)?TD(p).ids.map(String):[];
+  return Object.keys(p.words).filter(i=>p.words[i].due<=t&&!lock.includes(i)&&deckOk(+i)).map(Number);
 }
 function streak(p){
   let d=new Date(),s=0;
@@ -809,7 +863,7 @@ function phraseStats(p){
 }
 function logOf(p){const t=todayStr();return p.log[t]||(p.log[t]={learned:0,answered:0,correct:0});}
 function introduce(){
-  const p=prof(),t=p.today;
+  const p=prof(),t=TD(p);
   if(t.introduced)return;
   let n=0;
   t.ids.forEach(id=>{if(!p.words[id]){p.words[id]={box:0,due:todayStr(),ok:0,bad:0};n++;}});
@@ -820,7 +874,7 @@ function introduce(){
 
 // ---------- Ekran yönetimi ----------
 function go(name,extra){V=Object.assign({name},extra||{});render();window.scrollTo(0,0);}
-function goHome(){S=null;go('home');}
+function goHome(){S=null;go(deckHome());}
 function sp(id){speak(WORDS[id][0]);}
 function spS(id){speak(plain(WORDS[id][3]));}
 function spP(id){speak(PHRASES[id][0]);}
@@ -843,7 +897,8 @@ function render(){
   else if(V.name==='loading')h+=loadingView();
   else if(V.name==='denied')h+=deniedView();
   else if(!UID)h+=loginView();
-  else if(V.name==='home')h+=homeView();
+  else if(V.name==='home'){DECK='gen';h+=homeView();}
+  else if(V.name==='eap'){DECK='eap';h+=eapView();}
   else if(V.name==='league')h+=leagueView();
   else if(V.name==='prefs')h+=prefsView(false);
   else if(V.name==='friend')h+=friendView();
@@ -1028,7 +1083,7 @@ function homeView(){
   if(!p.prefsSet)return prefsView(true);
   const ch1=ensureToday(p),ch2=ensurePhraseToday(p);if(ch1||ch2)save();
   const pool=poolIds(p),inPool=pool.filter(i=>p.words[i]).length;
-  const st=stats(p),t=p.today,dlog=p.log[todayStr()]||{answered:0,correct:0};
+  const st=stats(p),t=TD(p),dlog=p.log[todayStr()]||{answered:0,correct:0};
   const pst=phraseStats(p),pt=p.phraseToday;
   const acc=dlog.answered?Math.round(dlog.correct/dlog.answered*100)+'%':'—';
   const pct=pool.length?Math.round(inPool/pool.length*100):0;
@@ -1039,6 +1094,7 @@ function homeView(){
   h+='<div class="grid2" style="margin-top:14px"><div class="stat"><div class="num">'+inPool+'<span class="sub"> / '+pool.length+'</span></div><div class="lbl">'+L('Words learned (your selection)','Öğrenilen kelime (seçimin)')+'</div></div><div class="stat"><div class="num">'+st.mastered+'</div><div class="lbl">'+L('Words mastered','Ustalaşılan kelime')+'</div></div><div class="stat"><div class="num">'+st.streak+'</div><div class="lbl">'+L('Day streak','Gün serisi')+'</div></div><div class="stat"><div class="num">'+acc+'</div><div class="lbl">'+L("Today's accuracy",'Bugünkü doğruluk')+'</div></div></div>';
   h+='<div class="bar"><i style="width:'+pct+'%"></i></div><div class="sub">'+L('Overall progress','Genel ilerleme')+' %'+pct+'</div>';
   h+=leagueCard();
+  h+=eapCard(p);
   h+='<div class="card"><h3>'+L('Study plan','Çalışma planı')+'</h3>';
   h+='<div class="sub" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">🎯 '+esc(prefsSummary(p))+'<button class="link" onclick="go(\'prefs\')">'+L('Change','Değiştir')+'</button></div>';
   if(!t.ids.length){
@@ -1098,9 +1154,9 @@ function doReset(){const o=prof(),p=np(o.name);['batchSize','reviewCap','levels'
 
 // ---------- Öğrenme kartları ----------
 function learnView(){
-  if(!prof().today||!prof().today.ids.length){V={name:'home'};return homeView();}
-  const p=prof(),t=p.today,id=t.ids[V.i||0],w=WORDS[id],i=V.i||0,last=i===t.ids.length-1;
-  let h='<div class="top"><button class="link" onclick="go(\'home\')">'+L('‹ Back','‹ Geri')+'</button><div class="ttl">'+L('New words','Yeni kelimeler')+'</div><span class="sub">'+(i+1)+' / '+t.ids.length+'</span></div>';
+  if(!TD(prof())||!TD(prof()).ids.length){V={name:deckHome()};return DECK==='eap'?eapView():homeView();}
+  const p=prof(),t=TD(p),id=t.ids[V.i||0],w=WORDS[id],i=V.i||0,last=i===t.ids.length-1;
+  let h='<div class="top"><button class="link" onclick="go(deckHome())">'+L('‹ Back','‹ Geri')+'</button><div class="ttl">'+(DECK==='eap'?'📘 EAP · ':'')+L('New words','Yeni kelimeler')+'</div><span class="sub">'+(i+1)+' / '+t.ids.length+'</span></div>';
   h+='<div class="bar"><i style="width:'+Math.round((i+1)/t.ids.length*100)+'%"></i></div>';
   h+='<div class="card big"><div class="wordrow"><h2 class="word">'+esc(w[0])+'</h2><button class="icon" onclick="sp('+id+')" aria-label="'+L('Listen','Dinle')+'">🔊</button></div>';
   h+='<div class="pos">'+esc(w[1])+'</div><div class="spell">'+esc(w[0].split('').join(' '))+'</div>';
@@ -1117,7 +1173,7 @@ function learnView(){
 // "Biliyorum, atla": kelime öğrenilmiş sayılır (puan vermez), birkaç gün sonra tekrarda kontrol edilir,
 // yerine sıradaki yeni kelime gelir.
 function skipWord(kind){
-  const p=prof(),ph=kind==='phrase',t=ph?p.phraseToday:p.today,i=V.i||0,id=t&&t.ids[i];
+  const p=prof(),ph=kind==='phrase',t=ph?p.phraseToday:TD(p),i=V.i||0,id=t&&t.ids[i];
   if(!t||t.introduced||id===undefined)return;
   const arr=ph?PHRASES:WORDS,prog=ph?p.phrases:p.words;
   prog[id]={box:3,due:addDays(INT[3]),ok:0,bad:0,known:1};
@@ -1127,7 +1183,7 @@ function skipWord(kind){
   if(rep.length)t.ids.push(rep[0]);
   const lg=logOf(p);lg.skipped=(lg.skipped||0)+1;
   save();
-  if(!t.ids.length){go('home');return;}
+  if(!t.ids.length){goHome();return;}
   V.i=Math.min(i,t.ids.length-1);
   V.skipMsg='"'+arr[id][0]+'" '+(rep.length?L('skipped — a new one was added to the end of the batch.','atlandı — yerine paketin sonuna yeni bir tane eklendi.'):L('skipped.','atlandı.'));
   render();
@@ -1135,7 +1191,7 @@ function skipWord(kind){
 function finishLearn(){
   introduce();
   const p=prof();
-  if(!p.today.practiced)startPractice();else go('home');
+  if(!TD(p).practiced)startPractice();else goHome();
 }
 function phraseLearnView(){
   if(!prof().phraseToday||!prof().phraseToday.ids.length){V={name:'home'};return homeView();}
@@ -1163,14 +1219,14 @@ function finishPhraseLearn(){
 
 // ---------- Soru oturumu ----------
 function startPractice(){
-  const p=prof(),ids=p.today.ids.slice();
+  const p=prof(),ids=TD(p).ids.slice();
   // 1) İngilizce → Türkçe seçmeli  2) Türkçe → İngilizce yazma ya da dinleyip yazma  3) cümlede boşluk doldurma
   const tasks=[].concat(shuffle(ids).map(id=>({id,type:'mc'})),shuffle(ids).map((id,k)=>({id,type:ty(k%2?'dict':'spell')})),shuffle(ids).map(id=>({id,type:'fill'})));
   S={mode:'practice',kind:'word',tasks,i:0,locked:false,last:null,miss:{},ok:0,total:0,missed:new Set()};
   go('task');
 }
 function startGeneral(){
-  const p=prof(),ids=shuffle(Object.keys(p.words).map(Number));
+  const p=prof(),ids=shuffle(Object.keys(p.words).map(Number).filter(deckOk));
   if(!ids.length)return;
   const tasks=ids.map(id=>({id,type:ty(['mc','mcr','spell','dict','fill'][Math.floor(Math.random()*5)])}));
   S={mode:'general',kind:'word',tasks,i:0,locked:false,last:null,miss:{},ok:0,total:0,missed:new Set()};
@@ -1189,12 +1245,14 @@ function startReview(){
   go('task');
 }
 function startPhrasePractice(){
+  DECK='gen';
   const p=prof(),ids=p.phraseToday.ids.slice();
   const tasks=[].concat(shuffle(ids).map(id=>({id,type:'mc'})),shuffle(ids).map(id=>({id,type:'fill',variant:1})),shuffle(ids).map(id=>({id,type:'fill',variant:2})));
   S={mode:'practice',kind:'phrase',tasks,i:0,locked:false,last:null,miss:{},ok:0,total:0,missed:new Set()};
   go('task');
 }
 function startPhraseReview(){
+  DECK='gen';
   const p=prof(),ids=shuffle(phraseDueIds(p)).slice(0,Math.min(30,reviewLeft(p)));
   if(!ids.length)return;
   const tasks=ids.map(id=>{const b=p.phrases[id].box;return{id,type:b===0?'mc':b===1?'mcr':'fill',variant:Math.random()<0.5?1:2};});
@@ -1214,7 +1272,7 @@ function taskView(){
   const arr=curArr();
   const t=S.tasks[S.i],w=arr[t.id];
   const modeLabel=S.mode==='practice'?L('Practice','Pratik'):S.mode==='review'?L('Review','Tekrar'):L('General practice','Genel Antrenman');
-  let h='<div class="top"><button class="link" onclick="goHome()">'+L('‹ Exit','‹ Çık')+'</button><div class="ttl">'+modeLabel+(S.kind==='phrase'?' · '+L('Set phrase','Kalıp cümle'):'')+'</div><span class="sub">'+(S.i+1)+' / '+S.tasks.length+'</span></div>';
+  let h='<div class="top"><button class="link" onclick="goHome()">'+L('‹ Exit','‹ Çık')+'</button><div class="ttl">'+modeLabel+(S.kind==='phrase'?' · '+L('Set phrase','Kalıp cümle'):'')+(DECK==='eap'&&S.kind!=='phrase'?' · 📘 EAP':'')+'</div><span class="sub">'+(S.i+1)+' / '+S.tasks.length+'</span></div>';
   h+='<div class="bar"><i style="width:'+Math.round(S.i/S.tasks.length*100)+'%"></i></div><div class="card big">';
   if(t.type==='mc'||t.type==='mcr'){
     if(!t.opts)makeOpts(t);
@@ -1298,7 +1356,7 @@ function finalize(){
   S.done=true;
   if(S.mode==='practice'){
     const p=prof();
-    const todayObj=S.kind==='phrase'?p.phraseToday:p.today;
+    const todayObj=S.kind==='phrase'?p.phraseToday:TD(p);
     const prog=S.kind==='phrase'?p.phrases:p.words;
     todayObj.ids.forEach(id=>{
       const wd=prog[id];if(!wd)return;
@@ -1317,14 +1375,15 @@ function endView(){
   }else h+='<div class="card">'+L("You made no mistakes, great session.",'Hiç hata yapmadın, harika bir oturum.')+'</div>';
   h+='<div class="btnrow">';
   if(due>0)h+='<button class="btn primary" style="flex:1" onclick="'+(S.kind==='phrase'?'startPhraseReview':'startReview')+'()">'+L('Go to review','Tekrara geç')+' ('+due+')</button>';
-  h+='<button class="btn" style="flex:1" onclick="go(\'home\')">'+L('Home','Ana sayfa')+'</button></div>';
+  h+='<button class="btn" style="flex:1" onclick="goHome()">'+(DECK==='eap'?'📘 EAP':L('Home','Ana sayfa'))+'</button></div>';
   return h;
 }
 
 // ---------- Kelimelerim ----------
 function wordsView(){
-  const p=prof(),ids=Object.keys(p.words).map(Number).sort((a,b)=>a-b);
-  let h='<div class="top"><button class="link" onclick="go(\'home\')">'+L('‹ Back','‹ Geri')+'</button><div class="ttl">'+L('My words','Kelimelerim')+'</div><span></span></div>';
+  const eap=V.deck==='eap';
+  const p=prof(),ids=Object.keys(p.words).map(Number).filter(i=>eap?isEap(i):true).sort((a,b)=>a-b);
+  let h='<div class="top"><button class="link" onclick="go(\''+(eap?'eap':'home')+'\')">'+L('‹ Back','‹ Geri')+'</button><div class="ttl">'+(eap?'📘 EAP · ':'')+L('My words','Kelimelerim')+'</div><span></span></div>';
   h+='<p class="sub">'+L('Dots show your level: 5 dots means you know the word very well. The spaced-repetition system schedules the next review based on your level.','Noktalar seviyeyi gösterir: 5 nokta, kelimeyi çok iyi bildiğin anlamına gelir. Aralıklı tekrar sistemi seviyeye göre bir sonraki tekrarı planlar.')+'</p>';
   if(!ids.length)return h+'<div class="card">'+L("You haven't learned any words yet. Start with today's words from the home screen.",'Henüz kelime öğrenmedin. Ana sayfadan bugünün kelimelerine başla.')+'</div>';
   h+='<div class="card">'+ids.map(id=>{const w=WORDS[id],d=p.words[id];return '<div class="row"><div><b>'+esc(w[0])+'</b> <span class="pos">'+esc(w[1])+'</span>'+(d.known?' <span class="sub">· '+L('already knew','biliyordum')+'</span>':'')+'<div class="sub">'+esc(w[2])+'</div></div><div class="lv">'+dots(d.box)+'<div class="sub">'+d.ok+' '+L('correct','doğru')+' · '+d.bad+' '+L('wrong','yanlış')+'</div></div></div>';}).join('')+'</div>';
