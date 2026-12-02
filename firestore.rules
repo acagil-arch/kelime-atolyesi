@@ -12,7 +12,8 @@ service cloud.firestore {
           'acagil@gmail.com',
           'basdurakabdullah@gmail.com',
           'asinurcvdr@gmail.com',
-          'basarerses@gmail.com'
+          'basarerses@gmail.com',
+          'aysefeyzayildirim34@gmail.com'
         ];
     }
 
