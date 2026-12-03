@@ -34,7 +34,7 @@ const LEGACY_PHRASES=["as soon as possible","on the other hand","in other words"
 let storageOk=true;
 let LANG=(()=>{try{return localStorage.getItem('ka-lang')==='en'?'en':'tr';}catch(e){return 'tr';}})();
 function L(en,tr){return LANG==='en'?en:tr;}
-function np(n){return{name:n||'Ben',batchSize:10,reviewCap:40,levels:null,topics:null,prefsSet:false,eapToday:null,listenMode:'ask',today:null,words:{},log:{},phraseToday:null,phrases:{},orphW:{},orphP:{}};}
+function np(n){return{name:n||'Ben',batchSize:10,reviewCap:40,levels:null,topics:null,prefsSet:false,eapToday:null,listenMode:'ask',remind:true,today:null,words:{},log:{},phraseToday:null,phrases:{},orphW:{},orphP:{}};}
 function freshDB(name){return{profiles:{me:np(name)},custom:[],customPhrases:[],customOrder:[],lang:LANG,points:{total:0,weekly:{},awarded:{}}};}
 let DB=freshDB(), P='me', V={name:'boot'}, S=null;
 let WORDS=BASE_WORDS.slice(), PHRASES=BASE_PHRASES.slice(), BW_MAP={}, BP_MAP={};
@@ -51,7 +51,7 @@ function ser(){
   const mapOut=(obj,keyFn,orph)=>{const r=Object.assign({},orph||{});for(const i in obj)r[keyFn(+i)]=obj[i];return r;};
   const dayOut=(d,keyFn)=>d?Object.assign({},d,{ids:d.ids.map(keyFn)}):null;
   o.v=2;
-  o.profile={name:p.name,batchSize:p.batchSize,reviewCap:p.reviewCap,levels:p.levels,topics:p.topics,prefsSet:p.prefsSet,listenMode:p.listenMode,log:p.log,words:mapOut(p.words,wKey,p.orphW),phrases:mapOut(p.phrases,pKey,p.orphP),today:dayOut(p.today,wKey),eapToday:dayOut(p.eapToday,wKey),phraseToday:dayOut(p.phraseToday,pKey)};
+  o.profile={name:p.name,batchSize:p.batchSize,reviewCap:p.reviewCap,levels:p.levels,topics:p.topics,prefsSet:p.prefsSet,listenMode:p.listenMode,remind:p.remind,log:p.log,words:mapOut(p.words,wKey,p.orphW),phrases:mapOut(p.phrases,pKey,p.orphP),today:dayOut(p.today,wKey),eapToday:dayOut(p.eapToday,wKey),phraseToday:dayOut(p.phraseToday,pKey)};
   o.custom=DB.custom;o.customPhrases=DB.customPhrases;o.customOrder=DB.customOrder;o.lang=DB.lang;o.points=DB.points;
   return o;
 }
@@ -71,6 +71,7 @@ function deser(d){
   const strArr=a=>Array.isArray(a)?a.filter(x=>typeof x==='string').slice(0,50):null;
   p.levels=strArr(s.levels);p.topics=strArr(s.topics);p.prefsSet=!!s.prefsSet;
   p.listenMode=['ask','on','off'].includes(s.listenMode)?s.listenMode:'ask';
+  p.remind=s.remind!==false;
   p.reviewCap=s.reviewCap===0?0:Math.min(500,Math.max(5,parseInt(s.reviewCap)||40));
   p.log=(s.log&&typeof s.log==='object')?s.log:{};
   const mapIn=(obj,idxFn,dst,orph)=>{if(!obj||typeof obj!=='object')return;for(const k in obj){const w=okWd(obj[k]);if(!w)continue;const i=idxFn(k);if(i<0)orph[k]=w;else if(!dst[i]||dst[i].box<w.box)dst[i]=w;}};
@@ -153,7 +154,12 @@ const CFG=window.FIREBASE_CONFIG||{};
 const DEMO=!CFG.apiKey||/^BURAYA/.test(CFG.apiKey);
 // Firebase JS SDK sürümü (yapay zekâ modülü firebase-ai.js için 11.8 ve üstü gerekir).
 const SDK_BASE='https://www.gstatic.com/firebasejs/'+(window.FIREBASE_SDK_VERSION||'13.4.0')+'/';
-let FB=null, UID=null, USER=null, OTHERS={}, UNSUB=[], writeTimer=null, MY_REVS=new Set(), SYNC='', LAST_SUM='', FRIEND={};
+let FB=null, UID=null, USER=null, OTHERS={}, UNSUB=[], writeTimer=null, MY_REVS=new Set(), SYNC='', LAST_SUM='', FRIEND={}, CONTACT_SENT='';
+// Yönetici: hatırlatma e-postalarını gönderen kişi. Diğer kullanıcıların e-postalarını sadece o görebilir
+// (Firestore kurallarındaki "contacts" bölümüyle aynı olmalı).
+const ADMIN_EMAILS=(Array.isArray(window.ADMIN_EMAILS)?window.ADMIN_EMAILS:['acagil@gmail.com']).map(s=>String(s).toLowerCase());
+function isAdmin(){return DEMO||!!(USER&&USER.email&&ADMIN_EMAILS.includes(USER.email.toLowerCase()));}
+function lastActive(p){const k=Object.keys(p.log||{}).filter(d=>p.log[d]&&p.log[d].answered>0).sort();return k.length?k[k.length-1]:'';}
 function recentWeeks(w){const o={},keys=Object.keys(w||{}).sort().slice(-12);keys.forEach(k=>o[k]=w[k]);return o;}
 function readCache(){try{const r=localStorage.getItem(CACHE+UID);return r?JSON.parse(r):null;}catch(e){storageOk=false;return null;}}
 function save(){
@@ -171,7 +177,7 @@ async function pushCloud(){
   const p=prof(),st=stats(p);
   // Lig özeti ayrı ve küçük bir kayıtta: herkesin ekranı sadece bunu dinler, böylece
   // biri soru çözdükçe diğerleri büyük ilerleme kayıtlarını tekrar tekrar indirmez.
-  const summary={name:p.name,points:{total:DB.points.total,weekly:recentWeeks(DB.points.weekly)},learned:st.learned,mastered:st.mastered};
+  const summary={name:p.name,points:{total:DB.points.total,weekly:recentWeeks(DB.points.weekly)},learned:st.learned,mastered:st.mastered,lastActive:lastActive(p)};
   const sumKey=JSON.stringify(summary);
   try{
     const jobs=[FB.fs.setDoc(FB.fs.doc(FB.db,'users',UID),{blob:JSON.stringify(ser()),rev,updatedAt:FB.fs.serverTimestamp()})];
@@ -232,6 +238,14 @@ async function signOut(){
   if(DEMO){UID=null;OTHERS={};go('login');return;}
   try{await FB.au.signOut(FB.auth);}catch(e){}
 }
+// Hatırlatma e-postaları için: kendi e-postanı ve tercihini kaydet (sadece yönetici okuyabilir).
+async function writeContact(){
+  if(DEMO||!FB||!UID||!USER||!USER.email)return;
+  const p=prof(),data={email:USER.email,name:p.name,remind:p.remind!==false};
+  const key=JSON.stringify(data);
+  if(key===CONTACT_SENT)return;
+  try{await FB.fs.setDoc(FB.fs.doc(FB.db,'contacts',UID),Object.assign({updatedAt:FB.fs.serverTimestamp()},data));CONTACT_SENT=key;}catch(e){}
+}
 function stopSubs(){UNSUB.forEach(f=>{try{f();}catch(e){}});UNSUB=[];LAST_SUM='';FRIEND={};}
 // Arkadaşın kelimeleri sadece ekranı açılınca bir kez indirilir.
 async function loadFriend(uid){
@@ -256,16 +270,18 @@ async function onUser(u){
       const c=readCache();
       if(c)deser(c);else{DB=freshDB(((u.displayName||'').split(' ')[0]||'Ben').slice(0,20));rebuildWords();rebuildPhrases();}
       const err=await pushCloud();
-      if(err==='permission-denied'){go('denied');return;}
+      if(err==='permission-denied'){noAccess();return;}
     }
   }catch(e){
-    if(e&&e.code==='permission-denied'){go('denied');return;}
+    if(e&&e.code==='permission-denied'){noAccess();return;}
     const c=readCache();
     if(c){deser(c);setSync('err',e&&e.code);}
     else{V={name:'login',loginError:L('Could not load your data','Verilerin yüklenemedi')+(e&&e.code?' ('+e.code+')':'')};render();return;}
   }
   LANG=DB.lang;
   subscribe(ref);
+  writeContact();
+  seedAccess();
   S=null;go('home');
   save(); // lig özetinin güncel olduğundan emin ol
 }
@@ -278,7 +294,7 @@ function subscribe(ref){
     // Başka bir cihazdan gelen güncelleme. Soru çözerken araya girmeyelim.
     if(['task','learn','plearn'].includes(V.name)||writeTimer)return;
     try{deser(JSON.parse(d.blob));LANG=DB.lang;try{localStorage.setItem(CACHE+UID,JSON.stringify(ser()));}catch(e){}render();}catch(e){}
-  },e=>{if(e&&e.code==='permission-denied')go('denied');}));
+  },e=>{if(e&&e.code==='permission-denied')noAccess();}));
   UNSUB.push(FB.fs.onSnapshot(FB.fs.collection(FB.db,'league'),qs=>{
     const o={};qs.forEach(doc=>{if(doc.id!==UID)o[doc.id]=doc.data();});
     OTHERS=o;
@@ -294,7 +310,7 @@ function startDemo(){
   const fw={},wk=weekKey();
   for(let i=0;i<Math.min(35,BASE_WORDS.length);i++)fw['b:'+norm(BASE_WORDS[i][0])]={box:i<6?4:i<20?2:1,due:todayStr(),ok:3,bad:i%4};
   const last=weekKey(new Date(Date.now()-7*864e5));
-  OTHERS={demo_friend:{name:L('Demo friend','Demo Arkadaş'),points:{total:35,weekly:{[wk]:12,[last]:23}},learned:35,mastered:6,blob:JSON.stringify({v:2,profile:{name:'Demo',words:fw,phrases:{}},custom:[],customPhrases:[]})}};
+  OTHERS={demo_friend:{name:L('Demo friend','Demo Arkadaş'),points:{total:35,weekly:{[wk]:12,[last]:23}},learned:35,mastered:6,lastActive:fmt(new Date(Date.now()-2*864e5)),blob:JSON.stringify({v:2,profile:{name:'Demo',words:fw,phrases:{}},custom:[],customPhrases:[]})}};
   go('home');
 }
 function setLang(l){
@@ -327,7 +343,7 @@ function bootView(){
 }
 function deniedView(){
   const em=USER&&USER.email?USER.email:'';
-  return '<h1>'+L('Word Workshop','Kelime Atölyesi')+'</h1><div class="card big"><b>'+L('This account is not on the list','Bu hesap listede yok')+'</b><p class="sub">'+L('Only invited people can use this site. Ask the site owner to add this e-mail to the list in the Firestore rules:','Bu siteyi sadece davet edilen kişiler kullanabilir. Site sahibinden bu e-postayı Firestore kurallarındaki listeye eklemesini iste:')+'</p><p><b>'+esc(em)+'</b></p><div class="btnrow"><button class="btn" onclick="signOut()">'+L('Sign out','Çıkış yap')+'</button></div></div>';
+  return '<h1>'+L('Word Workshop','Kelime Atölyesi')+'</h1><div class="card big"><b>'+L('This account is not on the list','Bu hesap listede yok')+'</b><p class="sub">'+L('Only invited people can use this site. Ask the site owner to add this e-mail address:','Bu siteyi sadece davet edilen kişiler kullanabilir. Site sahibinden şu e-posta adresini eklemesini iste:')+'</p><p><b>'+esc(em)+'</b></p><p class="sub">'+L('Signed in with the wrong account? Sign out and choose another one.','Yanlış hesapla mı girdin? Çıkış yapıp başka bir hesap seç.')+'</p><div class="btnrow"><button class="btn" onclick="signOut()">'+L('Sign out','Çıkış yap')+'</button><button class="btn ghost" onclick="location.reload()">'+L('Try again','Tekrar dene')+'</button></div></div>';
 }
 
 // ---------- Lig ----------
@@ -348,6 +364,7 @@ function leagueView(){
   const wk=weekKey();
   let h='<div class="top"><button class="link" onclick="go(\'home\')">'+L('‹ Back','‹ Geri')+'</button><div class="ttl">🏆 '+L('Weekly league','Haftalık lig')+'</div><span></span></div>';
   h+='<p class="sub">'+esc(weekLabel(wk))+' · '+L('1 point per word or phrase learned. Tap a name to see their words.','Öğrenilen her kelime/kalıp 1 puan. Kelimelerini görmek için bir isme dokun.')+'</p>';
+  if(isAdmin())h+='<div class="btnrow" style="margin-top:0"><button class="btn" onclick="go(\'remind\')">📣 '+L('Send reminder','Hatırlatma gönder')+'</button></div>';
   const rows=leagueRows(wk),medal=['🥇','🥈','🥉'];
   h+='<div class="card">'+rows.map((r,i)=>'<div class="lg'+(r.me?' me':'')+'" style="cursor:pointer" onclick="'+(r.me?'go(\'words\')':'openFriend(\''+esc(r.uid)+'\')')+'"><div class="rank">'+(r.w>0&&i<3?medal[i]:(i+1))+'</div><div style="flex:1;min-width:0"><b>'+esc(r.name)+(r.me?' '+L('(you)','(sen)'):'')+'</b><div class="sub">'+r.learned+' '+L('words learned','kelime öğrendi')+' · '+(parseInt(r.points.total)||0)+' '+L('total pts','toplam puan')+'</div></div><div class="pts">'+r.w+'</div></div>').join('')+'</div>';
   if(rows.length<2)h+='<div class="card sub">'+L('No one else has joined yet. When your friend signs in on the site, they appear here automatically.','Henüz başka katılan yok. Arkadaşın siteye giriş yaptığında burada otomatik görünür.')+'</div>';
@@ -406,6 +423,7 @@ function accountCard(){
     h+='<div class="sub">'+L('Name shown in the league: ','Ligde görünen adın: ')+'<b>'+esc(p.name)+'</b>'+(USER&&USER.email?' · '+esc(USER.email):'')+'</div>';
     h+='<div class="btnrow"><button class="btn" onclick="V.rename=true;render()">'+L('Change name','Adı değiştir')+'</button><button class="btn ghost" onclick="signOut()">'+L('Sign out','Çıkış yap')+'</button></div>';
   }
+  h+='<label style="display:flex;gap:10px;align-items:center;margin-top:12px;cursor:pointer"><input type="checkbox" '+(p.remind!==false?'checked':'')+' onchange="setRemind(this.checked)" style="width:20px;height:20px;accent-color:var(--accent)"><span>📧 '+L('Send me reminder e-mails','Bana hatırlatma e-postası gönderilebilir')+'</span></label>';
   h+='<details style="margin-top:14px"'+(V.importPick?' open':'')+'><summary>'+L('Backup / import old progress','Yedek / eski ilerlemeyi içe aktar')+'</summary>';
   h+='<p class="sub">'+L('Your progress is saved to the cloud automatically. You can still copy a backup code:','İlerlemen otomatik olarak buluta kaydedilir. Yine de bir yedek kodu kopyalayabilirsin:')+'</p><textarea id="bk" readonly></textarea><div class="btnrow"><button class="btn" onclick="copyBk()">'+L('Copy code','Kodu kopyala')+'</button></div><div class="msg" id="bkmsg"></div>';
   h+='<p class="sub" style="margin-top:16px">'+L('Paste a backup code here — from this site or from the old Kelime Atölyesi. It replaces your current progress (league points are kept, and imported words don\'t earn points again).','Yedek kodunu buraya yapıştır — bu siteden ya da eski Kelime Atölyesi\'nden olabilir. Mevcut ilerlemenin yerine geçer (lig puanların korunur, içe aktarılan kelimeler tekrar puan kazandırmaz).')+'</p><textarea id="rs"></textarea>';
@@ -417,8 +435,9 @@ function accountCard(){
 }
 function saveName(){
   const v=($('#rn').value||'').trim().slice(0,20);
-  prof().name=v||prof().name;V.rename=false;save();render();
+  prof().name=v||prof().name;V.rename=false;save();writeContact();render();
 }
+function setRemind(on){prof().remind=!!on;save();writeContact();}
 function copyBk(){
   const b=$('#bk');b.select();
   let ok=false;
@@ -704,6 +723,282 @@ function listenView(){
   h+='<p class="sub" style="text-align:center">'+L('Don\'t want this question every time? Change it under Settings → Listening questions.','Bu soruyu her seferinde görmek istemezsen Ayarlar → Dinleme soruları kısmından değiştirebilirsin.')+'</p>';
   return h;
 }
+
+// ---------- 📣 Hatırlatma e-postası (sadece yönetici) ----------
+// Yönetici tek tıkla Gmail'i (ya da e-posta uygulamasını) hazır mesajla açar.
+// Alıcılar gizli alıcı (BCC) olur; kimse diğerlerinin adresini görmez.
+let CONTACTS=null; // [{uid,email,name,remind}]
+function siteUrl(){return location.origin+location.pathname.replace(/index\.html$/,'');}
+async function loadContacts(force){
+  if(CONTACTS&&!force)return;
+  V.rmLoading=true;V.rmError=null;
+  if(DEMO){
+    CONTACTS=[{uid:'demo',email:'ben@example.com',name:prof().name,remind:true},{uid:'demo_friend',email:'arkadas@example.com',name:L('Demo friend','Demo Arkadaş'),remind:true}];
+    V.rmLoading=false;if(V.name==='remind')render();return;
+  }
+  try{
+    const qs=await FB.fs.getDocs(FB.fs.collection(FB.db,'contacts'));
+    const list=[];qs.forEach(d=>{const x=d.data()||{};if(x.email)list.push({uid:d.id,email:String(x.email),name:String(x.name||''),remind:x.remind!==false});});
+    CONTACTS=list;
+  }catch(e){
+    V.rmError=(e&&e.code==='permission-denied')
+      ?L('No permission to read e-mail addresses. Update the Firestore rules (contacts section) as described.','E-posta adreslerini okuma izni yok. Firestore kurallarını (contacts bölümü) anlatıldığı gibi güncelle.')
+      :L('Could not load the addresses','Adresler yüklenemedi')+(e&&e.code?' ('+e.code+')':'');
+  }
+  V.rmLoading=false;if(V.name==='remind')render();
+}
+// Herkesin adı, son çalışma günü ve haftalık puanı (lig kayıtları + kendi verin).
+function remindPeople(){
+  const wk=weekKey(),rows=[];
+  const me={uid:UID,name:prof().name,lastActive:lastActive(prof()),w:weekPts(DB.points,wk),total:DB.points.total};
+  const byUid={};byUid[UID]=me;
+  for(const u in OTHERS){const o=OTHERS[u]||{};byUid[u]={uid:u,name:String(o.name||'').slice(0,20),lastActive:String(o.lastActive||''),w:weekPts(o.points,wk),total:parseInt(o.points&&o.points.total)||0};}
+  for(const c of (CONTACTS||[])){const b=byUid[c.uid]||{uid:c.uid,name:c.name,lastActive:'',w:0,total:0};rows.push(Object.assign({},b,{email:c.email,remind:c.remind,name:b.name||c.name||c.email}));}
+  const noEmail=Object.values(byUid).filter(b=>!(CONTACTS||[]).some(c=>c.uid===b.uid));
+  return{rows,noEmail};
+}
+function daysAgo(d){if(!d)return null;const a=new Date(d+'T12:00:00'),b=new Date(todayStr()+'T12:00:00');return Math.round((b-a)/864e5);}
+function agoText(d){const n=daysAgo(d);if(n===null)return L('no study yet','henüz çalışmadı');if(n===0)return L('today','bugün');if(n===1)return L('yesterday','dün');return n+' '+L('days ago','gün önce');}
+function leagueLines(n){
+  const rows=leagueRows().filter(r=>r.w>0).slice(0,n||100),medal=['🥇','🥈','🥉'];
+  if(!rows.length)return L('No points yet this week — be the first!','Bu hafta henüz puan alan yok — ilk sen ol!');
+  return rows.map((r,i)=>(medal[i]||((i+1)+'.'))+' '+r.name+' — '+r.w+' '+L('pts','puan')).join('\n');
+}
+function msgDaily(){
+  const subj=L('Your words are waiting for you today 📚','Kelime Atölyesi — bugünkü kelimelerin seni bekliyor 📚');
+  const body=L('Hi! 👋','Merhaba! 👋')+'\n\n'+
+    L("You haven't studied on Kelime Atölyesi today yet. Spend just 10 minutes on your new words and reviews — and keep your streak going! 🔥",'Bugün henüz Kelime Atölyesi\'nde çalışmadın. Sadece 10 dakika ayırıp yeni kelimelerini öğrenebilir ve tekrarlarını yapabilirsin — serini bozma! 🔥')+'\n\n'+
+    '🏆 '+L("This week's league so far:",'Bu haftanın ligi şu an:')+'\n'+leagueLines(3)+'\n\n'+
+    '👉 '+siteUrl()+'\n\n'+L('See you there!','Görüşmek üzere!')+'\n'+prof().name;
+  return{subj,body};
+}
+function msgWeekly(){
+  const subj=L('Weekly league results 🏆','Kelime Atölyesi — haftalık lig sonuçları 🏆');
+  const top=leagueRows().filter(r=>r.w>0);
+  const body=L('Hi everyone! 👋','Merhaba herkese! 👋')+'\n\n'+
+    L("Here is this week's league:",'Bu haftanın lig sıralaması:')+' ('+weekLabel(weekKey())+')\n\n'+leagueLines(100)+'\n\n'+
+    (top.length?L('Congratulations ','Tebrikler ')+top[0].name+'! 🎉\n\n':'')+
+    L('A new week starts on Monday — every word you learn is 1 point.','Yeni hafta pazartesi başlıyor — öğrendiğin her kelime 1 puan.')+'\n\n'+
+    '👉 '+siteUrl()+'\n\n'+prof().name;
+  return{subj,body};
+}
+function remindTargets(kind){
+  const {rows}=remindPeople();
+  const ok=rows.filter(r=>r.remind!==false&&r.email&&allowedEmail(r.email));
+  return kind==='daily'?ok.filter(r=>daysAgo(r.lastActive)!==0):ok;
+}
+function myEmail(){return (USER&&USER.email)||'';}
+function rmCompose(kind,how){
+  const t=remindTargets(kind),m=kind==='daily'?msgDaily():msgWeekly();
+  const me=myEmail().toLowerCase();
+  const bcc=t.map(r=>r.email).filter(e=>e.toLowerCase()!==me);
+  if(!bcc.length&&!t.length){V.rmMsg=L('Nobody to send to.','Gönderilecek kimse yok.');render();return;}
+  const enc=encodeURIComponent;
+  if(how==='gmail'){
+    const url='https://mail.google.com/mail/?view=cm&fs=1&to='+enc(myEmail())+'&bcc='+enc(bcc.join(','))+'&su='+enc(m.subj)+'&body='+enc(m.body);
+    window.open(url,'_blank');
+  }else{
+    location.href='mailto:'+enc(myEmail())+'?bcc='+enc(bcc.join(','))+'&subject='+enc(m.subj)+'&body='+enc(m.body);
+  }
+}
+function rmCopy(kind,what){
+  const t=remindTargets(kind),m=kind==='daily'?msgDaily():msgWeekly();
+  const text=what==='emails'?t.map(r=>r.email).join(', '):(m.subj+'\n\n'+m.body);
+  const done=()=>{V.rmMsg=what==='emails'?L('Addresses copied — paste them into BCC.','Adresler kopyalandı — gizli alıcı (BCC) kısmına yapıştır.'):L('Message copied.','Mesaj kopyalandı.');render();};
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(done).catch(()=>fallbackCopy(text,done));}else fallbackCopy(text,done);
+}
+function fallbackCopy(text,done){const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');}catch(e){}ta.remove();done();}
+function remindCard(){
+  return '<div class="card" style="border-style:dashed"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><h3>📣 '+L('Send a reminder','Hatırlatma gönder')+'</h3><div class="sub">'+L('Only you can see this.','Bunu sadece sen görüyorsun.')+'</div></div><button class="btn" onclick="go(\'remind\')">'+L('Open','Aç')+'</button></div></div>';
+}
+function rmButtons(kind,n){
+  if(!n)return '';
+  return '<div class="btnrow"><button class="btn primary" onclick="rmCompose(\''+kind+'\',\'gmail\')">📧 '+L('Open in Gmail','Gmail\'de aç')+'</button><button class="btn" onclick="rmCompose(\''+kind+'\',\'mailto\')">'+L('Open in mail app','E-posta uygulamasında aç')+'</button></div>'+
+    '<div class="btnrow" style="margin-top:6px"><button class="link" onclick="rmCopy(\''+kind+'\',\'emails\')">📋 '+L('Copy addresses','Adresleri kopyala')+'</button><button class="link" onclick="rmCopy(\''+kind+'\',\'msg\')">📋 '+L('Copy message','Mesajı kopyala')+'</button></div>';
+}
+function remindView(){
+  let h='<div class="top"><button class="link" onclick="go(\'home\')">'+L('‹ Back','‹ Geri')+'</button><div class="ttl">📣 '+L('Reminders','Hatırlatmalar')+'</div><span></span></div>';
+  if(!isAdmin())return h+'<div class="card">'+L('Only the site owner can send reminders.','Hatırlatmaları sadece site sahibi gönderebilir.')+'</div>';
+  if(!CONTACTS&&!V.rmLoading&&!V.rmError){V.rmLoading=true;setTimeout(()=>{loadContacts();if(!ACCESS)loadAccess().then(()=>{if(V.name==='remind')render();}).catch(()=>{});},0);}
+  h+='<p class="sub">'+L('Recipients are added as BCC, so nobody sees the others\' addresses. Nothing is sent until you press Send in your mail app.','Alıcılar gizli alıcı (BCC) olarak eklenir, kimse diğerlerinin adresini görmez. Mail uygulamasında "Gönder"e basmadan hiçbir şey gitmez.')+'</p>';
+  if(V.rmMsg)h+='<div class="msg">'+esc(V.rmMsg)+'</div>';
+  if(V.rmLoading||(!CONTACTS&&!V.rmError))return h+'<div class="card">'+L('Loading addresses…','Adresler yükleniyor…')+'</div>';
+  if(V.rmError)return h+'<div class="card"><b style="color:var(--bad)">'+esc(V.rmError)+'</b><div class="btnrow"><button class="btn" onclick="CONTACTS=null;V.rmError=null;loadContacts(true)">'+L('Try again','Tekrar dene')+'</button></div></div>';
+  const {rows,noEmail}=remindPeople();
+  const daily=remindTargets('daily'),all=remindTargets('weekly');
+  // 1) Bugün çalışmayanlar
+  h+='<div class="card"><h3>1. '+L("Haven't studied today",'Bugün çalışmayanlar')+' ('+daily.length+')</h3><div class="sub">⏰ '+L('Suggested: every day at 19:00.','Önerilen: her gün 19:00.')+'</div>';
+  if(!daily.length)h+='<p>'+L('Everyone has studied today 🎉','Bugün herkes çalıştı 🎉')+'</p>';
+  else h+='<div style="margin-top:8px">'+daily.map(r=>'<div class="row"><div><b>'+esc(r.name)+'</b><div class="sub">'+esc(r.email)+'</div></div><div class="lv sub">'+L('last study: ','son çalışma: ')+esc(agoText(r.lastActive))+'</div></div>').join('')+'</div>';
+  h+=rmButtons('daily',daily.length)+'</div>';
+  // 2) Haftalık lig özeti
+  h+='<div class="card"><h3>2. '+L('Weekly league summary','Haftalık lig özeti')+' ('+all.length+')</h3><div class="sub">⏰ '+L('Suggested: Sunday evening, to everyone.','Önerilen: pazar akşamı, herkese.')+'</div>';
+  h+='<pre style="white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit;font-size:.9rem;margin-top:10px">'+esc(leagueLines(100))+'</pre>';
+  h+=rmButtons('weekly',all.length)+'</div>';
+  // Uyarılar
+  const off=rows.filter(r=>r.remind===false);
+  if(off.length)h+='<p class="sub">🔕 '+L('Turned reminders off: ','Hatırlatmayı kapatanlar: ')+off.map(r=>esc(r.name)).join(', ')+'</p>';
+  if(noEmail.length)h+='<p class="sub">ℹ️ '+L('No e-mail saved yet (they need to open the updated site once): ','E-postası henüz kayıtlı değil (güncel siteyi bir kez açmaları gerekiyor): ')+noEmail.map(r=>esc(r.name||'?')).join(', ')+'</p>';
+  h+='<div class="btnrow"><button class="link" onclick="CONTACTS=null;loadContacts(true)">↻ '+L('Refresh list','Listeyi yenile')+'</button></div>';
+  return h;
+}
+
+// ---------- 👥 Kullanıcılar ve erişim (sadece yönetici) ----------
+// Siteye kimlerin girebileceği Firestore'daki config/access kaydında tutulur:
+// { emails:[...], open:true/false }. Firestore kuralları listeyi buradan okur, yani yönetici
+// e-posta ekleyip çıkarmak için artık kuralları düzenlemek zorunda değil.
+// config/status { open } giriş yapan herkes tarafından okunabilir: site kapalıyken
+// kullanıcıya "site geçici olarak kapalı" demek için.
+const DEFAULT_ALLOWED=['basdurakabdullah@gmail.com','asinurcvdr@gmail.com','basarerses@gmail.com','aysefeyzayildirim34@gmail.com'];
+const EMAIL_RE=/^[^\s@,;'"]+@[^\s@,;'"]+\.[^\s@,;'"]+$/;
+let ACCESS=null; // {emails:[], open:true}
+function accessRef(){return FB.fs.doc(FB.db,'config','access');}
+function statusRef(){return FB.fs.doc(FB.db,'config','status');}
+function cleanEmail(e){return String(e||'').trim().toLowerCase();}
+function allowedEmail(e){e=cleanEmail(e);if(DEMO&&e==='ben@example.com')return true;return ADMIN_EMAILS.includes(e)||!ACCESS||ACCESS.emails.includes(e);}
+async function loadAccess(force){
+  if(ACCESS&&!force)return ACCESS;
+  if(DEMO){ACCESS=ACCESS||{emails:DEFAULT_ALLOWED.concat(['arkadas@example.com']),open:true};return ACCESS;}
+  const s=await FB.fs.getDoc(accessRef());
+  if(s.exists()){
+    const d=s.data()||{};
+    ACCESS={emails:(Array.isArray(d.emails)?d.emails:[]).map(cleanEmail).filter(Boolean),open:d.open!==false};
+  }else{
+    // İlk kez: önceki listedeki herkesi geri yükle.
+    ACCESS={emails:DEFAULT_ALLOWED.slice(),open:true};
+    await saveAccess();
+  }
+  return ACCESS;
+}
+async function saveAccess(){
+  if(DEMO)return;
+  const t=FB.fs.serverTimestamp();
+  await FB.fs.setDoc(accessRef(),{emails:ACCESS.emails,open:ACCESS.open,updatedAt:t});
+  await FB.fs.setDoc(statusRef(),{open:ACCESS.open,updatedAt:t});
+}
+// Yönetici giriş yaptığında liste yoksa oluşturulur (kurallar henüz güncellenmediyse sessizce geçer).
+function seedAccess(){if(isAdmin()&&!DEMO)loadAccess().catch(()=>{});}
+// Erişim reddedildiğinde: site mi kapalı, yoksa kişi listede mi yok?
+async function noAccess(){
+  let closed=false;
+  try{const s=await FB.fs.getDoc(statusRef());closed=s.exists()&&s.data().open===false;}catch(e){}
+  go(closed?'closed':'denied');
+}
+function closedView(){
+  return '<h1>'+L('Word Workshop','Kelime Atölyesi')+'</h1><div class="card big" style="text-align:center"><div style="font-size:2.6rem">🔒</div><h2 style="margin-top:8px">'+L('The site is temporarily closed','Site geçici olarak kapalı')+'</h2><p class="sub">'+L('Your progress is safe. Please check back a bit later.','İlerlemen güvende. Lütfen biraz sonra tekrar dene.')+'</p><div class="btnrow" style="justify-content:center"><button class="btn" onclick="location.reload()">'+L('Try again','Tekrar dene')+'</button><button class="btn ghost" onclick="signOut()">'+L('Sign out','Çıkış yap')+'</button></div></div>';
+}
+function adminCard(){
+  return '<div class="card" style="border-style:dashed"><h3>🛠️ '+L('Admin','Yönetim')+'</h3><div class="sub">'+L('Only you can see this.','Bunu sadece sen görüyorsun.')+'</div><div class="btnrow"><button class="btn primary" onclick="go(\'users\')">👥 '+L('Users & access','Kullanıcılar ve erişim')+'</button><button class="btn" onclick="go(\'remind\')">📣 '+L('Send reminder','Hatırlatma gönder')+'</button></div></div>';
+}
+function acRun(p,ok){
+  V.acBusy=true;V.acError=null;render();
+  return Promise.resolve(p).then(()=>{V.acBusy=false;if(ok)V.acMsg=ok;render();}).catch(e=>{
+    V.acBusy=false;
+    V.acError=(e&&e.code==='permission-denied')
+      ?L('No permission. Update the Firestore rules as described first.','İzin yok. Önce Firestore kurallarını anlatıldığı gibi güncelle.')
+      :L('Could not save','Kaydedilemedi')+(e&&e.code?' ('+e.code+')':'');
+    render();
+  });
+}
+function acAdd(){
+  const el=$('#ac-email'),raw=el?el.value:'';
+  const list=raw.split(/[\s,;]+/).map(cleanEmail).filter(Boolean);
+  V.acMsg=null;V.acError=null;V.acAdded=null;
+  if(!list.length){V.acError=L('Write an e-mail address.','Bir e-posta adresi yaz.');render();return;}
+  const bad=list.filter(e=>!EMAIL_RE.test(e));
+  if(bad.length){V.acError=L('Not a valid e-mail: ','Geçerli bir e-posta değil: ')+bad.join(', ');V.acDraft=raw;render();return;}
+  const fresh=list.filter(e=>!ACCESS.emails.includes(e)&&!ADMIN_EMAILS.includes(e));
+  if(!fresh.length){V.acError=L('Already on the list.','Zaten listede var.');render();return;}
+  const before=ACCESS.emails.slice();
+  ACCESS.emails=ACCESS.emails.concat(fresh);
+  V.acDraft='';V.acAdded=fresh;
+  acRun(saveAccess(),fresh.length===1?L(fresh[0]+' added.',fresh[0]+' eklendi.'):L(fresh.length+' people added.',fresh.length+' kişi eklendi.')).then(()=>{if(V.acError){ACCESS.emails=before;V.acAdded=null;render();}});
+}
+async function acRemoveConfirm(email,alsoLeague){
+  const before=ACCESS.emails.slice();
+  ACCESS.emails=ACCESS.emails.filter(e=>e!==email);
+  V.acRemove=null;V.acAdded=null;
+  const job=(async()=>{
+    await saveAccess();
+    if(alsoLeague&&!DEMO){
+      const c=(CONTACTS||[]).find(x=>cleanEmail(x.email)===email);
+      if(c){try{await FB.fs.deleteDoc(FB.fs.doc(FB.db,'league',c.uid));delete OTHERS[c.uid];}catch(e){}}
+    }
+    if(alsoLeague&&DEMO){const c=(CONTACTS||[]).find(x=>cleanEmail(x.email)===email);if(c)delete OTHERS[c.uid];}
+  })();
+  await acRun(job,L(email+' removed.',email+' çıkarıldı.'));
+  if(V.acError){ACCESS.emails=before;render();}
+}
+function acSetOpen(open){
+  const before=ACCESS.open;
+  ACCESS.open=!!open;V.acConfirmClose=false;
+  acRun(saveAccess(),open?L('The site is open again.','Site tekrar açıldı.'):L('The site is closed. Only you can sign in.','Site kapatıldı. Sadece sen girebilirsin.')).then(()=>{if(V.acError){ACCESS.open=before;render();}});
+}
+function inviteMsg(){
+  const subj=L("You're invited to Kelime Atölyesi 📚",'Kelime Atölyesi\'ne davetlisin 📚');
+  const body=L('Hi! 👋','Merhaba! 👋')+'\n\n'+
+    L("I've added you to Kelime Atölyesi, where we learn English words together. Sign in with your Google account (this e-mail address):",'Seni birlikte İngilizce kelime çalıştığımız Kelime Atölyesi\'ne ekledim. Bu e-posta adresinin Google hesabıyla giriş yapabilirsin:')+'\n\n'+
+    '👉 '+siteUrl()+'\n\n'+
+    L('After signing in, choose your level and interests and start. See you in the weekly league! 🏆','Giriş yapınca seviyeni ve ilgi alanlarını seçip başlayabilirsin. Haftalık ligde görüşürüz! 🏆')+'\n\n'+prof().name;
+  return{subj,body};
+}
+function acInvite(emails){
+  const m=inviteMsg(),enc=encodeURIComponent;
+  window.open('https://mail.google.com/mail/?view=cm&fs=1&to='+enc(emails.join(','))+'&su='+enc(m.subj)+'&body='+enc(m.body),'_blank');
+}
+function acCopyLink(){
+  const t=siteUrl(),done=()=>{V.acMsg=L('Link copied.','Link kopyalandı.');render();};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done).catch(()=>fallbackCopy(t,done));else fallbackCopy(t,done);
+}
+function usersView(){
+  let h='<div class="top"><button class="link" onclick="go(\'home\')">'+L('‹ Back','‹ Geri')+'</button><div class="ttl">👥 '+L('Users & access','Kullanıcılar ve erişim')+'</div><span></span></div>';
+  if(!isAdmin())return h+'<div class="card">'+L('Only the site owner can manage users.','Kullanıcıları sadece site sahibi yönetebilir.')+'</div>';
+  if(!ACCESS&&!V.acLoading&&!V.acLoadError){
+    V.acLoading=true;
+    setTimeout(()=>{loadAccess().then(()=>{V.acLoading=false;render();}).catch(e=>{V.acLoading=false;V.acLoadError=(e&&e.code)||'error';render();});if(!CONTACTS)loadContacts();},0);
+  }
+  if(V.acLoading||(!ACCESS&&!V.acLoadError))return h+'<div class="card">'+L('Loading…','Yükleniyor…')+'</div>';
+  if(V.acLoadError)return h+'<div class="card"><b style="color:var(--bad)">'+(V.acLoadError==='permission-denied'?L('No permission to read the user list. Update the Firestore rules first (see the instructions).','Kullanıcı listesini okuma izni yok. Önce Firestore kurallarını güncelle (talimatlara bak).'):L('Could not load the list','Liste yüklenemedi')+' ('+esc(V.acLoadError)+')')+'</b><div class="btnrow"><button class="btn" onclick="V.acLoadError=null;ACCESS=null;render()">'+L('Try again','Tekrar dene')+'</button></div></div>';
+  if(V.acMsg)h+='<div class="msg">'+esc(V.acMsg)+'</div>';
+  if(V.acError)h+='<div class="hint" style="color:var(--bad)">'+esc(V.acError)+'</div>';
+  const dis=V.acBusy?'disabled':'';
+  // 1) Site durumu
+  h+='<div class="card"><h3>'+L('Site status','Site durumu')+'</h3>';
+  if(ACCESS.open){
+    h+='<p>🟢 <b>'+L('Open','Açık')+'</b> — '+L('everyone on the list can sign in.','listedeki herkes girebilir.')+'</p>';
+    if(V.acConfirmClose)h+='<div class="warn">'+L('Close the site? Nobody except you will be able to use it until you open it again. No data is deleted.','Site kapatılsın mı? Tekrar açana kadar senin dışında kimse kullanamaz. Hiçbir veri silinmez.')+'</div><div class="btnrow"><button class="btn" style="color:var(--bad)" '+dis+' onclick="acSetOpen(false)">'+L('Yes, close it','Evet, kapat')+'</button><button class="btn ghost" onclick="V.acConfirmClose=false;render()">'+L('Cancel','Vazgeç')+'</button></div>';
+    else h+='<div class="btnrow"><button class="btn" '+dis+' onclick="V.acConfirmClose=true;V.acMsg=null;render()">🔒 '+L('Close the site temporarily','Siteyi geçici kapat')+'</button></div>';
+  }else{
+    h+='<p>🔴 <b>'+L('Closed','Kapalı')+'</b> — '+L('only you can sign in. Others see "temporarily closed".','sadece sen girebilirsin. Diğerleri "geçici olarak kapalı" mesajını görür.')+'</p><div class="btnrow"><button class="btn primary" '+dis+' onclick="acSetOpen(true)">🔓 '+L('Open the site','Siteyi aç')+'</button></div>';
+  }
+  h+='</div>';
+  // 2) Kullanıcı ekle
+  h+='<div class="card"><h3>➕ '+L('Add a user','Kullanıcı ekle')+'</h3><div class="sub">'+L('Write the Google (Gmail) address they will sign in with. You can add several at once, separated by commas.','Giriş yapacağı Google (Gmail) adresini yaz. Virgülle ayırarak birden fazla ekleyebilirsin.')+'</div>';
+  h+='<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><input type="text" id="ac-email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ornek@gmail.com" value="'+esc(V.acDraft||'')+'" style="flex:1;min-width:200px" onkeydown="if(event.key===\'Enter\')acAdd()"><button class="btn primary" '+dis+' onclick="acAdd()">'+L('Add','Ekle')+'</button></div>';
+  if(V.acAdded&&V.acAdded.length){
+    const arr=JSON.stringify(V.acAdded).replace(/"/g,'&quot;');
+    h+='<div class="warn" style="margin-top:12px;border-color:var(--good)">✅ '+L('Added. Now let them know:','Eklendi. Şimdi haber ver:')+'</div><div class="btnrow"><button class="btn primary" onclick="acInvite('+arr+')">📧 '+L('Send invite in Gmail','Gmail\'de davet gönder')+'</button><button class="btn" onclick="acCopyLink()">📋 '+L('Copy site link','Site linkini kopyala')+'</button></div>';
+  }
+  h+='</div>';
+  // 3) Liste
+  const joined=e=>(CONTACTS||[]).find(c=>cleanEmail(c.email)===e);
+  h+='<div class="card"><h3>'+L('People with access','Erişimi olanlar')+' ('+(ACCESS.emails.length+ADMIN_EMAILS.length)+')</h3>';
+  h+=ADMIN_EMAILS.map(e=>'<div class="row"><div><b>'+esc(e)+'</b><div class="sub">'+L('Admin (you) — always has access','Yönetici (sen) — her zaman erişebilir')+'</div></div></div>').join('');
+  h+=ACCESS.emails.map(e=>{
+    const c=joined(e);
+    let r='<div class="row" style="align-items:center"><div style="min-width:0"><b style="word-break:break-all">'+esc(e)+'</b><div class="sub">'+(c?'✓ '+esc(c.name||'')+' · '+L('signed in before','giriş yaptı'):L('has not signed in yet','henüz giriş yapmadı'))+'</div></div>';
+    if(V.acRemove===e){
+      r+='</div><div class="warn">'+L('Remove '+e+'? They will no longer be able to sign in. Their progress is kept, so if you add them again they continue where they left off.',e+' çıkarılsın mı? Artık giriş yapamaz. İlerlemesi silinmez; tekrar eklersen kaldığı yerden devam eder.')+'<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="ac-league" checked style="width:18px;height:18px;accent-color:var(--accent)"> '+L('Also remove from the league','Ligden de kaldır')+'</label></div><div class="btnrow" style="margin-bottom:8px"><button class="btn" style="color:var(--bad)" '+dis+' onclick="acRemoveConfirm(\''+esc(e)+'\',!!($(\'#ac-league\')||{}).checked)">'+L('Yes, remove','Evet, çıkar')+'</button><button class="btn ghost" onclick="V.acRemove=null;render()">'+L('Cancel','Vazgeç')+'</button></div>';
+    }else{
+      r+='<button class="btn ghost" style="flex:none;padding:8px 12px" '+dis+' onclick="V.acRemove=\''+esc(e)+'\';V.acMsg=null;V.acError=null;render()">'+L('Remove','Çıkar')+'</button></div>';
+    }
+    return r;
+  }).join('');
+  if(!ACCESS.emails.length)h+='<p class="sub">'+L('Nobody else yet. Add someone above.','Henüz başka kimse yok. Yukarıdan ekleyebilirsin.')+'</p>';
+  h+='</div>';
+  h+='<p class="sub">'+L('Changes apply within seconds. Someone who is removed sees "This account is not on the list".','Değişiklikler birkaç saniyede geçerli olur. Çıkarılan kişi "Bu hesap listede yok" mesajını görür.')+'</p>';
+  return h;
+}
 // ---------- Mantık ----------
 function learningOrder(){
   const custom=DB.custom||[];
@@ -931,12 +1226,15 @@ function render(){
   else if(V.name==='login')h+=loginView();
   else if(V.name==='loading')h+=loadingView();
   else if(V.name==='denied')h+=deniedView();
+  else if(V.name==='closed')h+=closedView();
   else if(!UID)h+=loginView();
   else if(V.name==='home'){DECK='gen';h+=homeView();}
   else if(V.name==='eap'){DECK='eap';h+=eapView();}
   else if(V.name==='league')h+=leagueView();
   else if(V.name==='prefs')h+=prefsView(false);
   else if(V.name==='listen')h+=listenView();
+  else if(V.name==='remind')h+=remindView();
+  else if(V.name==='users')h+=usersView();
   else if(V.name==='friend')h+=friendView();
   else if(V.name==='learn')h+=learnView();
   else if(V.name==='plearn')h+=phraseLearnView();
@@ -1178,6 +1476,7 @@ function homeView(){
   h+='</div>';
   h+=settingsCard(p);
   h+=customWordsCard();
+  if(isAdmin())h+=adminCard();
   h+=accountCard();
   h+='<div class="card"><h3>'+L('Last 14 days','Son 14 gün')+'</h3><div class="sub">'+L('Questions answered per day','Günlük cevaplanan soru sayısı')+'</div>'+chart(p)+'</div>';
   h+='<div class="btnrow"><button class="btn block" onclick="go(\'words\')">'+L('My words','Kelimelerim')+' ('+st.learned+')</button><button class="btn block" onclick="go(\'phrases\')">'+L('My set phrases','Kalıp cümlelerim')+' ('+pst.learned+')</button></div>';
@@ -1189,7 +1488,7 @@ function homeView(){
   }
   return h+'</div>';
 }
-function doReset(){const o=prof(),p=np(o.name);['batchSize','reviewCap','levels','topics','prefsSet','listenMode'].forEach(k=>p[k]=o[k]);DB.profiles.me=p;save();V={name:'home'};render();}
+function doReset(){const o=prof(),p=np(o.name);['batchSize','reviewCap','levels','topics','prefsSet','listenMode','remind'].forEach(k=>p[k]=o[k]);DB.profiles.me=p;save();V={name:'home'};render();}
 
 // ---------- Öğrenme kartları ----------
 function learnView(){
